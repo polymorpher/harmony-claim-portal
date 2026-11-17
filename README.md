@@ -273,10 +273,10 @@ contract per chain (harmony-migration `bridge-claims/`) on Ethereum, BNB Chain,
 Arbitrum, Base, and Linea. Each contract pays a fixed list from the custody Safe's
 approvals, once per row and always to the row's address, and anyone may
 submit a row. `/bridge?address=<0x… or one1…>` shows an address's rows on
-every chain and claims them. It needs no API and stores nothing. Until claims
-open, its "Bridge claims" tab is unlisted: it shows only on `/bridge`, so no
-other page links there. Remove `unlisted` from its entry in
-`frontend/src/Nav.tsx` to list it.
+every chain and claims them. It needs no API and stores nothing. Its "Bridge
+claims" tab follows "Transaction history". A tab marked `unlisted` in
+`frontend/src/Nav.tsx` shows only on its own page; the bridge tab was unlisted
+until the custody Safe's approvals opened the claims.
 
 - The page trusts only `frontend/src/bridge/deployments.json`: each contract's
   chain, address, root, row count, list hash, runtime code hash, and assets.

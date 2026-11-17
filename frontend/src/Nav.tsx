@@ -4,7 +4,7 @@ const PAGES: readonly { href: string; label: string; unlisted?: boolean }[] = [
   { href: "/confirm", label: "Confirm activity" },
   { href: "/vault", label: "Governor Vaults" },
   { href: "/history", label: "Transaction history" },
-  { href: "/bridge", label: "Bridge claims", unlisted: true },
+  { href: "/bridge", label: "Bridge claims" },
 ];
 
 export function Nav({ current }: { current: "/" | "/confirm" | "/vault" | "/history" | "/bridge" | null }) {
