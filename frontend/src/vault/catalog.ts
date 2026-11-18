@@ -25,7 +25,7 @@ export interface CutoffDelegations {
   delegators: number;
   stake_atto: string;
   initial: StageTotal;
-  /** Inactive stake whose delegator confirmed on the portal and was approved; absent when no export was given. */
+  /** Inactive stake whose delegator confirmed their wallet on the portal; absent when no export was given. */
   confirmed?: StageTotal;
   inactive: StageTotal;
   below_threshold: StageTotal;

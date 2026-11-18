@@ -41,7 +41,7 @@ const ZERO = { count: 0, atto: "0" };
 /**
  * Splits the cutoff stake into what the reserve has credited and what is
  * still outside the vault. The reserve credits each delegator's cutoff stake:
- * the whole initial stage and the approved confirmations when it funds the
+ * the whole initial stage and the portal confirmations when it funds the
  * vault, later confirmations in later runs, then later-stage contracts, so
  * its credits are allocated to the stages in that order. The parts always sum
  * to the cutoff totals and come in display order; credits beyond every stage
@@ -70,7 +70,7 @@ export function cutoffParts(cutoff: CutoffDelegations, credits: Totals): { parts
   return { parts, unexplained: { count, atto } };
 }
 
-/** Approved delegators the reserve has not credited yet: what the next funding adds. */
+/** Confirmed delegators the reserve has not credited yet: what the next funding adds. */
 export function awaitingFunding(parts: Part[]): Totals {
   return parts
     .filter((p) => groupOf(p) === "funding")

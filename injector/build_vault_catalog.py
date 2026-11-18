@@ -48,7 +48,7 @@ CHAINS = {
 }
 
 # Stage of each delegation at the cutoff, as the page groups them. `confirmed` is inactive stake
-# whose delegator confirmed on the portal and was approved (from --portal-export).
+# whose delegator confirmed their wallet on the portal (from --portal-export).
 CATEGORIES = ("initial", "confirmed", "inactive", "below_threshold", "exchange", "next_stage", "not_issued", "manual_review")
 
 
@@ -98,22 +98,22 @@ def policy_category(row: dict | None) -> str:
     raise SystemExit(f"unknown migration stage {stage!r} for {row['address']}")
 
 
-def read_approved(paths: list[Path]) -> set[tuple[str, str]]:
-    """(validator, delegator) vault positions approved on the portal, from confirmed-wallets *-vault-shares.csv exports."""
-    approved = set()
+def read_confirmed(paths: list[Path]) -> set[tuple[str, str]]:
+    """(validator, delegator) vault positions confirmed on the portal, from confirmed-wallets *-vault-shares.csv exports."""
+    confirmed = set()
     for path in paths:
         for r in read_csv(path):
             if r.get("decision") == "approved" and int(r.get("expected_shares_atto") or 0) > 0:
-                approved.add((r["validator_address"].lower(), r["address"].lower()))
-    return approved
+                confirmed.add((r["validator_address"].lower(), r["address"].lower()))
+    return confirmed
 
 
-def cutoff_breakdown(inputs: Inputs, approved: set[tuple[str, str]] = frozenset()) -> dict[str, dict[str, list[int]]]:
+def cutoff_breakdown(inputs: Inputs, confirmed: set[tuple[str, str]] = frozenset()) -> dict[str, dict[str, list[int]]]:
     """validator -> category -> [delegators, atto] over the positive delegations at the cutoff.
 
     A routing exception that does not issue part of a delegation splits the amount: the excepted
     part is not issued and the rest follows the policy; the delegator is counted where the rest goes.
-    Approved portal positions move from inactive to confirmed.
+    Positions confirmed on the portal move from inactive to confirmed.
     """
     out: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     seen = set()
@@ -133,17 +133,17 @@ def cutoff_breakdown(inputs: Inputs, approved: set[tuple[str, str]] = frozenset(
             parts.append(("manual_review", amount))
         else:
             parts.append((policy_category(inputs.policy.get(delegator)), amount))
-        if (validator, delegator) in approved:
+        if (validator, delegator) in confirmed:
             if [c for c, _ in parts] != ["inactive"]:
-                raise SystemExit(f"portal-approved position {delegator} at {validator} is not inactive stake at the cutoff")
+                raise SystemExit(f"portal-confirmed position {delegator} at {validator} is not inactive stake at the cutoff")
             parts = [("confirmed", amount)]
             seen.add((validator, delegator))
         for category, part in parts:
             out[validator][category][1] += part
         out[validator][parts[-1][0]][0] += 1
-    if approved - seen:
-        raise SystemExit(f"{len(approved - seen)} portal-approved positions have no delegation at the cutoff, "
-                         f"e.g. {sorted(approved - seen)[0]}")
+    if confirmed - seen:
+        raise SystemExit(f"{len(confirmed - seen)} portal-confirmed positions have no delegation at the cutoff, "
+                         f"e.g. {sorted(confirmed - seen)[0]}")
     return out
 
 
@@ -327,8 +327,8 @@ def build(args: argparse.Namespace) -> dict:
     inputs = Inputs(repo)
     exports = [Path(p).expanduser().resolve() for p in args.portal_export]
     if not exports:
-        print("warning: no --portal-export; portal-approved delegators are listed as inactive", file=sys.stderr)
-    breakdown = cutoff_breakdown(inputs, read_approved(exports))
+        print("warning: no --portal-export; portal-confirmed delegators are listed as inactive", file=sys.stderr)
+    breakdown = cutoff_breakdown(inputs, read_confirmed(exports))
     check_against_stages(breakdown, inputs.stages)
 
     validators = sorted(v for v in inputs.stages if v not in inputs.held)
@@ -396,7 +396,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                                                    "(default: earliest deployment in the migration repo's ledgers)")
     p.add_argument("--portal-export", action="append", default=[], metavar="CSV",
                    help="confirmed-wallets *-vault-shares.csv export (db/ops/confirmed-wallets.sh --decision approved); "
-                        "its approved positions are shown as confirmed instead of inactive. Repeatable.")
+                        "its positions are shown as confirmed instead of inactive. Repeatable.")
     p.add_argument("--governor-agreements", default=DEFAULT_AGREEMENTS, metavar="URL_OR_FILE",
                    help="governors.country agreements.json: each validator's governor agreement id")
     p.add_argument("--agreements-only", action="store_true",

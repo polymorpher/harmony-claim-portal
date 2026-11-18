@@ -73,7 +73,7 @@ class BreakdownTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             bvc.check_against_stages(breakdown, {VAL: bad})
 
-    def test_portal_approved_inactive_stake_is_confirmed(self):
+    def test_portal_confirmed_inactive_stake_is_confirmed(self):
         breakdown = bvc.cutoff_breakdown(self.inputs, {(VAL, addr(2))})
         got = bvc.merged(breakdown[VAL])
         self.assertEqual(got["confirmed"], {"count": 1, "atto": str(2000 * ONE)})

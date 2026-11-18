@@ -99,7 +99,7 @@ function FundedCards({
         <span className="hint">
           Funded {runs} with {fmt(funded.atto)} ONE;{" "}
           {delta === 0n ? "unchanged since." : `${delta < 0n ? "down" : "up"} ${fmt(abs)} since.`}
-          {pending.count > 0 && ` ${pending.count.toLocaleString()} more approved delegators wait for the next funding.`}
+          {pending.count > 0 && ` ${pending.count.toLocaleString()} more confirmed delegators wait for the next funding.`}
         </span>
       </div>
       <div>
@@ -271,7 +271,7 @@ export function VaultDetail({
               )}
               {status === "waiting" && pending.count > 0 && (
                 <span className="hint">
-                  When the reserve funds it, the vault will credit {pending.count.toLocaleString()} approved delegators with{" "}
+                  When the reserve funds it, the vault will credit {pending.count.toLocaleString()} delegators with{" "}
                   {formatRounded(pending.atto, display)} ONE.
                 </span>
               )}
@@ -379,7 +379,7 @@ export function VaultDetail({
           <p className="muted">Reading this vault from Ethereum…</p>
         )}
         <p className="small">
-          Inactive delegators can still <a href="/confirm">confirm their wallet</a>. Once approved they move to "Approved,
+          Inactive delegators can still <a href="/confirm">confirm their wallet</a>. Once confirmed they move to "Confirmed,
           not credited to the vault yet", and into "Airdropped into the vault" when the reserve next funds it. Each group is
           the sum of the rows under it. Cutoff figures are Harmony shard 0 block{" "}
           {catalog.harmony_cutoff.block.toLocaleString()} ({formatUtc(catalog.harmony_cutoff.time_utc)}); amounts are

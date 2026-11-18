@@ -106,7 +106,7 @@ python3 build_vault_catalog.py --chain-id 11155111 --portal-export $E \
 ```
 
 `--portal-export` (repeatable) takes confirmed-wallets `*-vault-shares.csv`
-exports. Each approved position must be inactive stake at the cutoff with a
+exports. Each confirmed position must be inactive stake at the cutoff with a
 matching delegation; it moves to the `confirmed` stage. The catalog records each
 export's name, SHA-256 and time.
 

@@ -10,7 +10,7 @@ interface Describe {
 
 const GROUPS: Record<Group, string> = {
   airdropped: "Airdropped into the vault",
-  funding: "Approved, not credited to the vault yet",
+  funding: "Confirmed, not credited to the vault yet",
   not_airdropped: "Not airdropped",
   separate: "Handled separately",
 };
@@ -24,11 +24,11 @@ function describe(p: Part, asOf: string | null): Describe {
       case "initial":
         return { label: "Active delegators", note: ACTIVE, className: "cat-airdrop" };
       case "confirmed":
-        return { label: "Confirmed on the portal", note: "Inactive at the cutoff, then confirmed their wallet and were approved.", className: "cat-confirmed" };
+        return { label: "Confirmed on the portal", note: "Inactive at the cutoff, then confirmed their wallet on the portal.", className: "cat-confirmed" };
       case "inactive":
         return {
           label: "Confirmed on the portal later",
-          note: `Inactive at the cutoff, then confirmed and approved${asOf ? ` after ${asOf}` : ""}.`,
+          note: `Inactive at the cutoff, then confirmed their wallet${asOf ? ` after ${asOf}` : ""}.`,
           className: "cat-confirmed",
         };
       case "next_stage":
@@ -43,13 +43,13 @@ function describe(p: Part, asOf: string | null): Describe {
     case "confirmed":
       return {
         label: "Confirmed on the portal",
-        note: `Inactive at the cutoff, then confirmed their wallet and were approved${asOf ? ` (as of ${asOf})` : ""}. Credited with the vault's next funding.`,
+        note: `Inactive at the cutoff, then confirmed their wallet on the portal${asOf ? ` (as of ${asOf})` : ""}. Credited with the vault's next funding.`,
         className: "cat-pending-confirmed",
       };
     case "inactive":
       return {
         label: "Inactive, not confirmed",
-        note: `No Harmony activity in the six months before the cutoff, and no approved confirmation${asOf ? ` as of ${asOf}` : ""}. They can still confirm on the portal.`,
+        note: `No Harmony activity in the six months before the cutoff, and no wallet confirmation${asOf ? ` as of ${asOf}` : ""}. They can still confirm on the portal.`,
         className: "cat-waiting",
       };
     case "below_threshold":

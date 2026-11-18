@@ -171,7 +171,7 @@ describe("cutoff breakdown", () => {
     ]);
   });
 
-  it("counts portal-approved delegators in what the next funding adds", () => {
+  it("counts portal-confirmed delegators in what the next funding adds", () => {
     const withConfirmed = { ...fortune, confirmed: stage(10, 7_000_000n), inactive: stage(1595, 49_000_000n) };
     const before = cutoffParts(withConfirmed, { count: 0, atto: 0n }).parts;
     expect(before.filter((p) => groupOf(p) === "funding").map((p) => p.category)).toEqual(["initial", "confirmed"]);

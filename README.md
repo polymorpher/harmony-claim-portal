@@ -220,7 +220,7 @@ Build the catalog from a harmony-migration checkout before deploying the
 frontend (it needs the Harmony archive RPC for names and commissions):
 
 ```sh
-# the newest approved confirmed-wallets export (db/ops/confirmed-wallets.sh --decision approved --csv)
+# the newest confirmed-wallets export (db/ops/confirmed-wallets.sh --decision approved --csv)
 E=data/confirmed-wallets/confirmed-wallets-<time>-decision-approved-vault-pending-vault-shares.csv
 python3 injector/build_vault_catalog.py --migration-repo ~/git/harmony-migration --portal-export $E
 # Sepolia rehearsal vaults, for development:
@@ -230,8 +230,9 @@ VITE_VAULT_CATALOG_URL=/vault-catalog.sepolia.json pnpm --filter @hcp/frontend d
 python3 injector/build_vault_catalog.py --agreements-only
 ```
 
-`--portal-export` moves delegators approved on the portal out of "inactive":
-before their vault is funded they show as approved and waiting for funding. A
+`--portal-export` moves delegators who confirmed their wallet on the portal out
+of "inactive": before their vault is funded they show as confirmed and waiting
+for funding. A
 vault with no reserve deposit yet shows "Waiting for funding" and what its
 funding will credit; once funded it shows its size against the amount funded.
 
@@ -424,7 +425,7 @@ All scripts are idempotent bash over `gcloud`/`curl`; re-running is safe.
    6. `infra/gcp/30-setup-load-balancer.sh` - waits for the certificate to report `ACTIVE` without sending traffic to an unready origin.
 3. Application:
    1. `backend/deploy/deploy-backend.sh` - builds locally, uploads over IAP, applies pending `db/migrations/*.sql`, seeds reason texts, runs `db/ops/setup-roles.sh --vm`, installs the lookup, confirmation, and proxy units, restarts, health-checks. When `VAULT_ETH_RPC_URLS` is set, it is written into the confirm process env so a governor can change a vault's name.
-   2. `python3 injector/build_vault_catalog.py --migration-repo ~/git/harmony-migration --portal-export <approved vault-shares export>` - writes `frontend/public/vault-catalog.json` for `/vault`. It lists every planned vault, so new deployments and fundings need no rerun; rerun when the migration's vault inputs change or after approving more confirmations. After governors.country renews agreements, `--agreements-only` re-reads just the agreement ids and their status into the existing catalog.
+   2. `python3 injector/build_vault_catalog.py --migration-repo ~/git/harmony-migration --portal-export <vault-shares export>` - writes `frontend/public/vault-catalog.json` for `/vault`. It lists every planned vault, so new deployments and fundings need no rerun; rerun when the migration's vault inputs change or after more wallets are confirmed. After governors.country renews agreements, `--agreements-only` re-reads just the agreement ids and their status into the existing catalog.
    3. For `/bridge`, once per claim run: `injector/build_bridge_proofs.py build` and `frontend/deploy/publish-bridge-proofs.sh` (see "Bridge claims").
    4. `frontend/deploy/deploy-frontend.sh` - builds, `gcloud storage rsync` to the bucket, cache headers, CDN invalidation.
 4. Data:
