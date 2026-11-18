@@ -2,6 +2,7 @@ import { erc20Abi, type Address, type Hex, type PublicClient } from "viem";
 import { depositEvent, transferEvent, vaultAbi, vaultEvents } from "./abi";
 import type { VaultLog } from "./activity";
 import { ONE_TOKEN_BLOCKS, type Catalog } from "./catalog";
+import type { AddressedLog } from "./compensation";
 
 export { chainById, explorer, publicClient } from "../chains";
 
@@ -188,14 +189,60 @@ export async function readVaultLogs(client: PublicClient, vault: Address, fromBl
   return { logs, toBlock };
 }
 
-/** Block timestamps (seconds) for the given blocks, a few requests at a time. */
+const blockTimes = new Map<string, number>();
+
+/** Block timestamps (seconds) for the given blocks, a few requests at a time; each block is read once per session. */
 export async function readBlockTimes(client: PublicClient, blocks: bigint[]): Promise<Map<bigint, number>> {
+  const chain = client.chain?.id ?? 0;
   const unique = [...new Set(blocks)];
-  const out = new Map<bigint, number>();
-  for (let i = 0; i < unique.length; i += 6) {
-    const batch = unique.slice(i, i + 6);
+  const missing = unique.filter((b) => !blockTimes.has(`${chain}:${b}`));
+  for (let i = 0; i < missing.length; i += 6) {
+    const batch = missing.slice(i, i + 6);
     const got = await Promise.all(batch.map((blockNumber) => client.getBlock({ blockNumber })));
-    got.forEach((b, j) => out.set(batch[j], Number(b.timestamp)));
+    got.forEach((b, j) => blockTimes.set(`${chain}:${batch[j]}`, Number(b.timestamp)));
   }
-  return out;
+  return new Map(unique.map((b) => [b, blockTimes.get(`${chain}:${b}`)!]));
+}
+
+/** The first block at or after `time` in [low, high], by bisection on block timestamps. */
+export async function firstBlockAtOrAfter(client: PublicClient, time: number, low: bigint, high: bigint): Promise<bigint> {
+  const timeOf = async (b: bigint) => (await readBlockTimes(client, [b])).get(b)!;
+  if ((await timeOf(low)) >= time) return low;
+  if ((await timeOf(high)) < time) return high + 1n;
+  while (high - low > 1n) {
+    const mid = (low + high) / 2n;
+    if ((await timeOf(mid)) >= time) high = mid;
+    else low = mid;
+  }
+  return high;
+}
+
+/** Blocks re-read on each refresh, so a reorged log near the head is replaced. */
+const REORG_DEPTH = 64n;
+const rosterLogs = new Map<string, { logs: AddressedLog[]; toBlock: bigint }>();
+
+/**
+ * Every event of `vaults` since `fromBlock`, the block read up to and its time. Later calls
+ * read only the blocks since the previous call (and the last few before it).
+ */
+export async function readRosterLogs(
+  client: PublicClient,
+  vaults: Address[],
+  fromBlock: number,
+): Promise<{ logs: AddressedLog[]; toBlock: bigint; time: number }> {
+  const key = `${client.chain?.id ?? 0}:${vaults.map((v) => v.toLowerCase()).sort().join(",")}`;
+  const head = await client.getBlock({ blockTag: "latest" });
+  const cached = rosterLogs.get(key);
+  if (cached && head.number <= cached.toBlock) {
+    return { logs: cached.logs, toBlock: cached.toBlock, time: (await readBlockTimes(client, [cached.toBlock])).get(cached.toBlock)! };
+  }
+  const first = BigInt(fromBlock);
+  const from = cached && cached.toBlock - REORG_DEPTH > first ? cached.toBlock - REORG_DEPTH + 1n : first;
+  const fresh = await split(from, head.number, (fromBlock, toBlock) =>
+    client.getLogs({ address: vaults, events: vaultEvents, fromBlock, toBlock, strict: true }),
+  );
+  const logs = [...(cached?.logs.filter((l) => l.blockNumber < from) ?? []), ...(fresh as unknown as AddressedLog[])];
+  rosterLogs.set(key, { logs, toBlock: head.number });
+  blockTimes.set(`${client.chain?.id ?? 0}:${head.number}`, Number(head.timestamp));
+  return { logs, toBlock: head.number, time: Number(head.timestamp) };
 }
