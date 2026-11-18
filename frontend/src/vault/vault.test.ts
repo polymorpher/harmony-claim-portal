@@ -302,6 +302,20 @@ describe("governor agreement status", () => {
   it("says when governors.country lists no agreement", () => {
     expect(agreementStatus(vault, new Map()).state).toBe("none");
   });
+
+  it("counts a signed earlier version of the agreement as signed", () => {
+    const earlierId = `0x${"0d".repeat(32)}` as Hex;
+    const signedEarlier = {
+      ...vault,
+      agreement: { id, signed: false },
+      compensation: {
+        starting_deposit_atto: "1",
+        accepted: { ids: [earlierId], first_signed_utc: "2026-09-20T17:56:17Z", earns_from_utc: "2026-09-10T14:00:00Z" },
+      },
+    };
+    expect(agreementStatus(signedEarlier, new Map([[id, false]]))).toEqual({ state: "signed", url: agreementUrl(earlierId), live: false, earlier: true });
+    expect(agreementStatus(signedEarlier, new Map([[id, true]]))).toEqual({ state: "signed", url: agreementUrl(id), live: true });
+  });
 });
 
 describe("vault names and compensation notice", () => {
