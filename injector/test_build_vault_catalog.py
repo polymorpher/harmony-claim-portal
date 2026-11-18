@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Unit tests for the vault catalog's cutoff breakdown (injector/build_vault_catalog.py). No network."""
+"""Unit tests for the vault catalog (injector/build_vault_catalog.py): cutoff breakdown, agreements, compensation. No network."""
 
+import datetime as dt
+import hashlib
 import json
 import sys
 import tempfile
@@ -152,6 +154,102 @@ class RefreshAgreementsTest(unittest.TestCase):
     def test_refuses_another_format(self):
         with self.assertRaises(SystemExit):
             bvc.refresh_agreements({**self.catalog, "format": "other"}, "unused", ["rpc"])
+
+
+def unix(text):
+    return int(dt.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp())
+
+
+class CompensationTest(unittest.TestCase):
+    """Synthetic roster: on time, late, unsigned, an empty vault, and a catalog vault outside the roster."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        self.vals = ["0x" + f"{n:02x}" * 20 for n in (0xa1, 0xa2, 0xa3, 0xa4, 0xa5)]
+        self.inputs = {"vaults": [
+            {"vault": addr(1), "initial_deposit_atto": str(30 * ONE)},
+            {"vault": addr(2), "initial_deposit_atto": str(20 * ONE)},
+            {"vault": addr(3), "initial_deposit_atto": str(10 * ONE)},
+            {"vault": addr(4), "initial_deposit_atto": "0"},
+        ]}
+        self.eligibility = {"chain_id": 8453, "snapshot_block": 123, "snapshot_utc": "2026-10-29T02:11:13Z", "vaults": [
+            self.row(1, [agreement_id(1)], "2026-10-01T23:59:59Z", "2026-09-10T14:00:00Z"),
+            self.row(2, [agreement_id(2), agreement_id(12)], "2026-10-02T00:00:00Z", "2026-10-02T00:00:00Z",
+                     current=agreement_id(22)),
+            self.row(3, [], None, None),
+            self.row(4, [], None, None),
+        ]}
+        self.catalog = {"format": bvc.FORMAT, "chain_id": 1, "vaults": [
+            {"validator": self.vals[i - 1], "vault": addr(i), "name": f"v{i}"} for i in range(1, 6)]}
+        self.write()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def row(self, n, ids, first, start, current=None):
+        return {"vault_address": addr(n), "validator_address": self.vals[n - 1], "name": f"v{n}",
+                "accepted_agreement_ids": ids, "current_website_agreement_id": current or agreement_id(n),
+                "earliest_accepted_signature_unix": unix(first) if first else None,
+                "effective_start_unix": unix(start) if start else None, "effective_start_utc": start}
+
+    def write(self, sums=True):
+        for name, data in (("inputs.json", self.inputs), ("current-eligibility.json", self.eligibility)):
+            (self.folder / name).write_text(json.dumps(data))
+        if sums:
+            lines = [f"{hashlib.sha256((self.folder / n).read_bytes()).hexdigest()}  {n}" for n in bvc.COMPENSATION_FILES]
+            (self.folder / "SHA256SUMS").write_text("\n".join(lines) + "\n")
+
+    def test_grace_boundary(self):
+        self.assertEqual(bvc.earns_from(unix("2026-10-01T23:59:59Z")), bvc.PROGRAM_START)
+        self.assertEqual(bvc.earns_from(unix("2026-09-01T00:00:00Z")), bvc.PROGRAM_START)
+        self.assertEqual(bvc.earns_from(unix("2026-10-02T00:00:00Z")), unix("2026-10-02T00:00:00Z"))
+        self.assertEqual(bvc.utc(bvc.PROGRAM_START), "2026-09-10T14:00:00Z")
+
+    def test_writes_the_roster_and_eligibility(self):
+        got = bvc.attach_compensation(self.catalog, self.folder)
+        entries = [v.get("compensation") for v in got["vaults"]]
+        self.assertEqual(entries[0], {"starting_deposit_atto": str(30 * ONE), "accepted": {
+            "ids": [agreement_id(1)], "first_signed_utc": "2026-10-01T23:59:59Z", "earns_from_utc": "2026-09-10T14:00:00Z"}})
+        self.assertEqual(entries[1]["accepted"], {"ids": [agreement_id(2), agreement_id(12)],
+                                                  "first_signed_utc": "2026-10-02T00:00:00Z",
+                                                  "earns_from_utc": "2026-10-02T00:00:00Z"})
+        self.assertNotIn("watch_ids", entries[1])
+        self.assertEqual(entries[2], {"starting_deposit_atto": str(10 * ONE), "watch_ids": [agreement_id(3)]})
+        self.assertIsNone(entries[3])  # no starting deposit: not in the program
+        self.assertIsNone(entries[4])  # not a migration vault
+        self.assertEqual(got["compensation"]["vaults"], 3)
+        self.assertEqual(got["compensation"]["signatures_as_of"], {"chain_id": 8453, "block": 123, "time_utc": "2026-10-29T02:11:13Z"})
+        self.assertEqual([i["name"] for i in got["compensation"]["inputs"]], list(bvc.COMPENSATION_FILES))
+
+    def test_changes_nothing_else_and_can_rerun(self):
+        got = bvc.attach_compensation(self.catalog, self.folder)
+        for before, after in zip(self.catalog["vaults"], got["vaults"]):
+            self.assertEqual(before, {k: v for k, v in after.items() if k != "compensation"})
+        self.assertEqual(bvc.attach_compensation(got, self.folder), got)
+
+    def test_refuses_a_changed_or_unpinned_input(self):
+        self.inputs["vaults"][0]["initial_deposit_atto"] = str(31 * ONE)
+        self.write(sums=False)
+        with self.assertRaises(SystemExit):
+            bvc.attach_compensation(self.catalog, self.folder)
+        (self.folder / "SHA256SUMS").unlink()
+        with self.assertRaises(SystemExit):
+            bvc.attach_compensation(self.catalog, self.folder)
+
+    def test_refuses_a_start_that_breaks_the_grace_rule(self):
+        self.eligibility["vaults"][1]["effective_start_unix"] = bvc.PROGRAM_START
+        self.write()
+        with self.assertRaises(SystemExit):
+            bvc.attach_compensation(self.catalog, self.folder)
+
+    def test_refuses_a_roster_vault_the_catalog_lacks_or_names_differently(self):
+        with self.assertRaises(SystemExit):
+            bvc.attach_compensation({**self.catalog, "vaults": self.catalog["vaults"][1:]}, self.folder)
+        moved = [dict(v) for v in self.catalog["vaults"]]
+        moved[0]["validator"] = self.vals[4]
+        with self.assertRaises(SystemExit):
+            bvc.attach_compensation({**self.catalog, "vaults": moved}, self.folder)
 
 
 if __name__ == "__main__":

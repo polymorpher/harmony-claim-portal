@@ -3,8 +3,10 @@
 
 One entry per planned governor vault: its CREATE2 address, the validator's
 Harmony name and commission at the cutoff, the initial governor, its governor
-agreement on governors.country, and totals of the delegations at the cutoff by
-migration stage. Only per-vault totals are written, never a delegator list.
+agreement on governors.country, totals of the delegations at the cutoff by
+migration stage, and, for the Smooth EPoS compensation roster, its starting
+deposit and accepted agreement signatures. Only per-vault totals are written,
+never a delegator list.
 Everything else on the page (deployment, size, governor, fee, deposits,
 withdrawals, agreement status) is read on-chain.
 
@@ -46,6 +48,13 @@ CHAINS = {
     1: {"token": "0xFf74317E948695297acb79Cb2De06111F5Cc16b3", "reserve": RESERVE_SAFE},
     11155111: {"token": "0x6dF02e9a623f9d11d6c73B1fc2aBfAbb63f11E72", "reserve": RESERVE_SAFE},
 }
+
+# Smooth EPoS compensation (governor workspace, smooth-epos-compensation-2026-11-04): the roster and
+# eligibility come from a pinned copy of the design's inputs and the agreement eligibility audit.
+DEFAULT_COMPENSATION = Path(__file__).resolve().parents[1] / "data" / "smooth-epos-20261104"
+COMPENSATION_FILES = ("inputs.json", "current-eligibility.json")
+PROGRAM_START = 1789048800  # 2026-09-10T14:00:00Z
+SIGNING_GRACE_END = 1790899200  # 2026-10-02T00:00:00Z: signatures before it earn from the program start
 
 # Stage of each delegation at the cutoff, as the page groups them. `confirmed` is inactive stake
 # whose delegator confirmed their wallet on the portal (from --portal-export).
@@ -294,6 +303,94 @@ def refresh_agreements(catalog: dict, source: str, rpcs: list[str]) -> dict:
     return {**catalog, "governor_agreements": meta, "vaults": vaults}
 
 
+def utc(seconds: int) -> str:
+    return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def earns_from(first_signed: int) -> int:
+    """Smooth EPoS earning start: a signature through 2026-10-01 UTC earns from the program start, a later one from itself."""
+    return PROGRAM_START if first_signed < SIGNING_GRACE_END else first_signed
+
+
+def verified_inputs(folder: Path) -> dict[str, str]:
+    """name -> SHA-256 of every file the folder's SHA256SUMS lists; stops if any differs or a needed file is not listed."""
+    sums = folder / "SHA256SUMS"
+    if not sums.is_file():
+        raise SystemExit(f"{sums} is missing; the compensation inputs must be a pinned copy")
+    pinned = {}
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            digest, name = line.split(maxsplit=1)
+            pinned[name.lstrip("*")] = digest.lower()
+    missing = [n for n in COMPENSATION_FILES if n not in pinned]
+    if missing:
+        raise SystemExit(f"{sums} does not pin {', '.join(missing)}")
+    for name, digest in pinned.items():
+        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"{folder / name} does not match its SHA-256 in {sums}")
+    return pinned
+
+
+def compensation_roster(folder: Path) -> tuple[dict[str, dict], dict]:
+    """vault -> its catalog `compensation` entry, and the catalog's top-level record of the inputs.
+
+    The roster is the design's migration vaults with a positive starting deposit. A vault with an
+    accepted signature at the eligibility snapshot carries its accepted agreement ids and earning
+    start; the others carry the agreement ids the page reads for a later signature.
+    """
+    pinned = verified_inputs(folder)
+    inputs = json.loads((folder / "inputs.json").read_text(encoding="utf-8"))
+    eligibility = json.loads((folder / "current-eligibility.json").read_text(encoding="utf-8"))
+    starting = {v["vault"].lower(): int(v["initial_deposit_atto"]) for v in inputs["vaults"]}
+    audited = {v["vault_address"].lower(): v for v in eligibility["vaults"]}
+    if set(starting) != set(audited):
+        raise SystemExit("inputs.json and current-eligibility.json list different vaults")
+    roster = {}
+    for vault, deposit in starting.items():
+        if deposit <= 0:
+            continue
+        row = audited[vault]
+        ids = sorted(i.lower() for i in row["accepted_agreement_ids"])
+        entry: dict[str, object] = {"validator": row["validator_address"].lower(), "starting_deposit_atto": str(deposit)}
+        if ids:
+            first = int(row["earliest_accepted_signature_unix"])
+            if earns_from(first) != int(row["effective_start_unix"]):
+                raise SystemExit(f"{row['name']}: earning start {row['effective_start_utc']} does not follow the "
+                                 f"signing grace rule for a first signature at {utc(first)}")
+            entry["accepted"] = {"ids": ids, "first_signed_utc": utc(first), "earns_from_utc": utc(earns_from(first))}
+        elif row.get("current_website_agreement_id"):
+            entry["watch_ids"] = [row["current_website_agreement_id"].lower()]
+        roster[vault] = entry
+    meta = {
+        "program": "Smooth EPoS",
+        "inputs": [{"name": n, "sha256": pinned[n]} for n in COMPENSATION_FILES],
+        "signatures_as_of": {"chain_id": int(eligibility["chain_id"]), "block": int(eligibility["snapshot_block"]),
+                             "time_utc": eligibility["snapshot_utc"]},
+        "vaults": len(roster),
+    }
+    return roster, meta
+
+
+def attach_compensation(catalog: dict, folder: Path) -> dict:
+    """The catalog with the Smooth EPoS roster and eligibility block; vaults outside the roster carry none."""
+    if catalog.get("format") != FORMAT:
+        raise SystemExit(f"not a {FORMAT} catalog")
+    roster, meta = compensation_roster(folder)
+    listed = {v["vault"].lower(): v for v in catalog["vaults"]}
+    for vault, entry in roster.items():
+        if vault not in listed:
+            raise SystemExit(f"compensation vault {vault} is not in the catalog")
+        if listed[vault]["validator"].lower() != entry["validator"]:
+            raise SystemExit(f"compensation vault {vault} belongs to {entry['validator']}, "
+                             f"the catalog says {listed[vault]['validator']}")
+    vaults = []
+    for v in catalog["vaults"]:
+        rest = {k: x for k, x in v.items() if k != "compensation"}
+        entry = roster.get(v["vault"].lower())
+        vaults.append({**rest, "compensation": {k: x for k, x in entry.items() if k != "validator"}} if entry else rest)
+    return {**catalog, "compensation": meta, "vaults": vaults}
+
+
 def base_rpcs(args: argparse.Namespace) -> list[str]:
     from_env = [u.strip() for u in os.environ.get("BASE_RPC_URLS", "").split(",") if u.strip()]
     return args.base_rpc or from_env or BASE_RPCS
@@ -356,7 +453,7 @@ def build(args: argparse.Namespace) -> dict:
             **agreement_entry(validator, agreements, signed),
         })
 
-    return {
+    catalog = {
         "format": FORMAT,
         "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "chain_id": args.chain_id,
@@ -376,6 +473,11 @@ def build(args: argparse.Namespace) -> dict:
         "governor_agreements": agreements_meta,
         "vaults": vaults,
     }
+    folder = Path(args.compensation_inputs).expanduser()
+    if args.chain_id != 1 or not folder.is_dir():
+        print(f"warning: no compensation block (chain {args.chain_id}, inputs {folder})", file=sys.stderr)
+        return catalog
+    return attach_compensation(catalog, folder)
 
 
 def export_time(path: Path) -> str:
@@ -402,6 +504,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--agreements-only", action="store_true",
                    help="only re-read the agreement ids and their status into the existing --out catalog "
                         "(after governors.country renews agreements); needs no migration repo or Harmony RPC")
+    p.add_argument("--compensation-inputs", default=str(DEFAULT_COMPENSATION), metavar="DIR",
+                   help="pinned copy of the Smooth EPoS inputs.json and current-eligibility.json with a SHA256SUMS "
+                        "(default: data/smooth-epos-20261104); mainnet only")
+    p.add_argument("--compensation-only", action="store_true",
+                   help="only rewrite the Smooth EPoS roster and eligibility block in the existing --out catalog; "
+                        "reads nothing over the network")
     p.add_argument("--base-rpc", action="append", metavar="URL",
                    help="Base RPC for the agreements' status (repeatable; default: $BASE_RPC_URLS, comma-separated, "
                         "else public Base RPCs)")
@@ -413,7 +521,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     out = Path(args.out)
-    if args.agreements_only:
+    if args.compensation_only:
+        catalog = attach_compensation(json.loads(out.read_text(encoding="utf-8")), Path(args.compensation_inputs).expanduser())
+        listed = [v for v in catalog["vaults"] if "compensation" in v]
+        summary = (f"{len(listed)} of {len(catalog['vaults'])} vaults in the compensation roster, "
+                   f"{sum(1 for v in listed if 'accepted' in v['compensation'])} accepted at the snapshot")
+    elif args.agreements_only:
         before = json.loads(out.read_text(encoding="utf-8"))
         catalog = refresh_agreements(before, args.governor_agreements, base_rpcs(args))
         old = {v["validator"]: (v.get("agreement") or {}).get("id") for v in before["vaults"]}
