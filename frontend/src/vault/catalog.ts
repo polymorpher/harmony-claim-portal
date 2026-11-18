@@ -46,6 +46,26 @@ export interface CatalogVault {
   cutoff: CutoffDelegations;
   /** The validator's governor agreement on governors.country; `signed` is the snapshot when the catalog was built. */
   agreement?: { id: Hex; signed: boolean };
+  /** Present only for vaults in the Smooth EPoS compensation roster. */
+  compensation?: VaultCompensation;
+}
+
+export interface VaultCompensation {
+  /** The design's starting deposit, atto-ONE: counted until the reserve has credited it. */
+  starting_deposit_atto: string;
+  /** Accepted agreement signatures at the eligibility snapshot, earlier agreement versions included. */
+  accepted?: { ids: Hex[]; first_signed_utc: string; earns_from_utc: string };
+  /** Agreement ids read live for a signature after the snapshot (with `agreement.id`). */
+  watch_ids?: Hex[];
+}
+
+export interface CompensationSource {
+  program: string;
+  /** Pinned design inputs the roster and eligibility were built from. */
+  inputs: { name: string; sha256: string }[];
+  /** The agreement eligibility audit's Base block. */
+  signatures_as_of: { chain_id: number; block: number; time_utc: string };
+  vaults: number;
 }
 
 export interface Catalog {
@@ -63,7 +83,22 @@ export interface Catalog {
   portal_exports?: { name: string; sha256: string; time_utc: string }[];
   /** Where the agreement ids came from and when their `signed` snapshot was taken. */
   governor_agreements?: { source: string; sha256: string; count: number; checked_utc: string };
+  compensation?: CompensationSource;
   vaults: CatalogVault[];
+}
+
+const AGREEMENT_ID = /^0x[0-9a-fA-F]{64}$/;
+const UTC_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
+function compensationProblem(c: VaultCompensation): string | null {
+  if (!/^\d+$/.test(c.starting_deposit_atto) || BigInt(c.starting_deposit_atto) === 0n) return "a bad starting deposit";
+  if (c.accepted) {
+    const { ids, first_signed_utc, earns_from_utc } = c.accepted;
+    if (ids.length === 0 || !ids.every((id) => AGREEMENT_ID.test(id))) return "a bad accepted agreement id";
+    if (!UTC_TIME.test(first_signed_utc) || !UTC_TIME.test(earns_from_utc)) return "a bad signature time";
+  }
+  if (c.watch_ids && !c.watch_ids.every((id) => AGREEMENT_ID.test(id))) return "a bad agreement id to watch";
+  return null;
 }
 
 /** When the newest portal export used for the confirmed totals was taken, if any. */
@@ -107,11 +142,17 @@ export function checkCatalog(raw: unknown): Catalog {
     if (getAddress(v.vault) !== expected) {
       throw new CatalogError(`The vault list gives ${v.vault} for ${v.name}; the audited contract would be at ${expected}.`);
     }
-    if (v.agreement && !/^0x[0-9a-fA-F]{64}$/.test(v.agreement.id)) {
+    if (v.agreement && !AGREEMENT_ID.test(v.agreement.id)) {
       throw new CatalogError(`The vault list has a bad governor agreement id for ${v.name}.`);
     }
+    const problem = v.compensation ? compensationProblem(v.compensation) : null;
+    if (problem) throw new CatalogError(`The vault list has ${problem} for ${v.name}.`);
     return { ...v, validator: getAddress(v.validator), governor: getAddress(v.governor), vault: expected };
   });
+  const roster = vaults.filter((v) => v.compensation).length;
+  if (roster !== (c.compensation?.vaults ?? 0)) {
+    throw new CatalogError("The vault list's compensation roster is incomplete.");
+  }
   return { ...c, token: getAddress(c.token), reserve: getAddress(c.reserve), vaults };
 }
 

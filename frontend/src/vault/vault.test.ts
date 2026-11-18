@@ -70,6 +70,22 @@ describe("vault addresses", () => {
     expect(() => checkCatalog({ ...good, format: "other" })).toThrow(/unknown format/);
     expect(() => checkCatalog({ ...good, token: SEPOLIA_TOKEN })).toThrow(/another token/);
   });
+
+  it("checks the compensation roster", () => {
+    const good = catalog([{ validator: FORTUNE, vault: "0xb75B9f48CF1e66e89727364c4df1d90FD84F6ba8" }]);
+    const id = `0x${"cd".repeat(32)}` as Hex;
+    const accepted = { ids: [id], first_signed_utc: "2026-09-20T17:56:17Z", earns_from_utc: "2026-09-10T14:00:00Z" };
+    const source = { program: "Smooth EPoS", inputs: [], signatures_as_of: { chain_id: 8453, block: 1, time_utc: "2026-10-29T02:11:13Z" }, vaults: 1 };
+    const withRoster = (compensation: object, vaults = 1) => ({
+      ...good,
+      compensation: { ...source, vaults },
+      vaults: [{ ...good.vaults[0], compensation }],
+    });
+    expect(checkCatalog(withRoster({ starting_deposit_atto: "5", accepted })).vaults[0].compensation?.accepted?.ids).toEqual([id]);
+    expect(() => checkCatalog(withRoster({ starting_deposit_atto: "0", accepted }))).toThrow(/starting deposit/);
+    expect(() => checkCatalog(withRoster({ starting_deposit_atto: "5", watch_ids: ["0x12"] }))).toThrow(/to watch/);
+    expect(() => checkCatalog(withRoster({ starting_deposit_atto: "5" }, 2))).toThrow(/incomplete/);
+  });
 });
 
 let index = 0;
