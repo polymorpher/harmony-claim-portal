@@ -191,6 +191,55 @@ section unless a search matches them.
 A `feeBps` of 0 means the validator's Harmony commission at the cutoff applies;
 the page shows that commission and, once a governor sets a fee, the change.
 
+### Smooth EPoS compensation estimates
+
+Both pages show a live estimate of each vault's Smooth EPoS compensation
+(design: the governor workspace's `smooth-epos-compensation-2026-11-04`). Each
+quarter's 343,000 USDT (quarters start 10 September, December, March and June
+at 14:00 UTC) is shared among the eligible vaults in proportion to their weight
+\(w = S/\sqrt{S + H}\), with S the vault's counted deposit in ONE and
+H = 50,000,000 ONE. The governor receives its fee share and depositors share
+the rest in proportion to their deposits. The logic is in
+`frontend/src/vault/compensation.ts`, with synthetic tests in
+`compensation.test.ts`.
+
+- The list shows each eligible vault's USDT per quarter at current deposits,
+  what delegators earn per 1,000,000 ONE after the fee, and, with a wallet
+  connected, the account's estimate. Other vaults show why they have none:
+  the agreement is not signed, or the vault is not in the program.
+- The vault page adds the weight and share, the governor's and delegators'
+  parts, this quarter so far and projected to its end, and a "deposit or
+  withdraw X ONE" what-if that recomputes this vault with every other vault
+  unchanged. When the governor role changed during the quarter, each governor's
+  fee is shown for the time it governed.
+- **Roster and eligibility, from the catalog.** Only the design's migration
+  vaults with a starting deposit are in the program; later vaults show "Not in
+  the compensation program". Each roster vault carries its starting deposit
+  and the agreement signatures that count at the eligibility audit's Base
+  snapshot, earlier agreement versions included, with the earning start: a
+  signature through 1 October 2026 UTC earns from the program start, a later
+  one from its own time. Eligibility belongs to the vault; a governor transfer
+  changes only who receives the fee.
+- **Later signatures, from Base.** For roster vaults without a signature at
+  the snapshot, the page reads `getSignatureTimestamp(agreementId, validator)`
+  on the registry for the catalog's agreement ids (and `getParties` when an
+  agreement has signatures but none by the validator). It counts a signature
+  on the vault's governors.country agreement; it does not check the template.
+- **Deposits, from Ethereum.** One `getLogs` for the four vault events over
+  every roster vault since `start_block`, refreshed each minute from the last
+  block read. The counted deposit is the credited balance (each `Deposit`
+  credits `delegator`, each `Withdraw` debits `caller`; a direct token transfer
+  is not a deposit) plus the starting deposit while the reserve has not yet
+  credited it, so funding replaces it and nothing counts twice. Other amounts
+  waiting for funding are not counted and are shown as a note.
+- The quarter-to-date replay needs the timestamp of each block in the quarter
+  that changed a balance in any roster vault or this vault's fee or governor;
+  they are read once per session. No estimate is shown until every roster
+  vault has loaded, and every figure says the block and time it is as of.
+
+The estimate assumes current deposits and signers stay unchanged. Settlement
+rules (certified roots, micro-USDT floors, carries) are out of scope.
+
 With a connected wallet the page withdraws (to the connected address by
 default; another address takes a second confirmation), deposits from the
 connected wallet (an exact-amount approval, then `deposit`), and, for the
@@ -228,13 +277,20 @@ python3 injector/build_vault_catalog.py --chain-id 11155111 --portal-export $E -
 VITE_VAULT_CATALOG_URL=/vault-catalog.sepolia.json pnpm --filter @hcp/frontend dev
 # after governors.country renews agreements: only the agreement ids and their status
 python3 injector/build_vault_catalog.py --agreements-only
+# after the compensation inputs change: only the Smooth EPoS roster and eligibility
+python3 injector/build_vault_catalog.py --compensation-only
 ```
 
 `--portal-export` moves delegators who confirmed their wallet on the portal out
 of "inactive": before their vault is funded they show as confirmed and waiting
-for funding. A
-vault with no reserve deposit yet shows "Waiting for funding" and what its
-funding will credit; once funded it shows its size against the amount funded.
+for funding. A vault with no reserve deposit yet shows "Waiting for funding"
+and what its funding will credit; once funded it shows its size against the
+amount funded.
+
+The compensation block comes from a pinned copy of the design's `inputs.json`
+and the agreement eligibility audit's `current-eligibility.json` in
+`data/smooth-epos-20261104/` (git-ignored, with a `SHA256SUMS`); see
+`injector/README.md`.
 
 The catalog's per-vault totals are numbers under harmony-migration's numerical
 embargo; the file is git-ignored and is published by deploying it. RPC
