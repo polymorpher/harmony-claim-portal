@@ -10,6 +10,7 @@ import { awaitingFunding, cutoffParts, displayUnit, formatRounded } from "./brea
 import { DelegatorBreakdown } from "./DelegatorBreakdown";
 import { AgreementBadge } from "./AgreementBadge";
 import { agreementStatus, AGREEMENTS_SITE, type AgreementInfo } from "./agreements";
+import { CompensationCard } from "./CompensationCard";
 import { CompensationNotice } from "./CompensationNotice";
 import { effectiveFee, percentFromBps, percentFromRate } from "./format";
 import type { VaultSigner } from "./useVaultSigner";
@@ -246,7 +247,10 @@ export function VaultDetail({
             ) : (
               <>
                 {agreement.state === "signed" ? "Signed by the validator" : "Not signed yet"}
-                {!agreement.live && agreements.asOf && ` (as of ${agreements.asOf})`}.{" "}
+                {agreement.earlier
+                  ? " (an earlier version of the agreement, which counts)"
+                  : !agreement.live && agreements.asOf && ` (as of ${agreements.asOf})`}
+                .{" "}
                 <a href={agreement.url!} target="_blank" rel="noreferrer">
                   {agreement.state === "signed" ? "View the agreement" : "Open the agreement to sign"}
                 </a>{" "}
@@ -287,6 +291,8 @@ export function VaultDetail({
           </div>
         </div>
       </section>
+
+      <CompensationCard catalog={catalog} entry={entry} account={account} pending={pending} />
 
       {deployed && (
         <section className="card">
