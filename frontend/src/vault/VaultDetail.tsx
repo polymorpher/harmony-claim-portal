@@ -100,7 +100,8 @@ function FundedCards({
         <span className="hint">
           Funded {runs} with {fmt(funded.atto)} ONE;{" "}
           {delta === 0n ? "unchanged since." : `${delta < 0n ? "down" : "up"} ${fmt(abs)} since.`}
-          {pending.count > 0 && ` ${pending.count.toLocaleString()} more confirmed delegators wait for the next funding.`}
+          {pending.count > 0 &&
+            ` ${pending.count.toLocaleString()} more confirmed ${pending.count === 1 ? "delegator waits" : "delegators wait"} for the next funding.`}
         </span>
       </div>
       <div>
@@ -275,7 +276,8 @@ export function VaultDetail({
               )}
               {status === "waiting" && pending.count > 0 && (
                 <span className="hint">
-                  When the reserve funds it, the vault will credit {pending.count.toLocaleString()} delegators with{" "}
+                  When the reserve funds it, the vault will credit {pending.count.toLocaleString()}{" "}
+                  {pending.count === 1 ? "delegator" : "delegators"} with{" "}
                   {formatRounded(pending.atto, display)} ONE.
                 </span>
               )}
