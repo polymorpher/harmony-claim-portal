@@ -46,7 +46,7 @@ export interface CatalogVault {
   cutoff: CutoffDelegations;
   /** The validator's governor agreement on governors.country; `signed` is the snapshot when the catalog was built. */
   agreement?: { id: Hex; signed: boolean };
-  /** Present only for vaults in the Smooth EPoS compensation roster. */
+  /** For the Smooth EPoS design's migration vaults: starting deposit and signatures at the audit snapshot. */
   compensation?: VaultCompensation;
 }
 
@@ -61,8 +61,6 @@ export interface VaultCompensation {
 
 export interface CompensationSource {
   program: string;
-  /** Pinned design inputs the roster and eligibility were built from. */
-  inputs: { name: string; sha256: string }[];
   /** The agreement eligibility audit's Base block. */
   signatures_as_of: { chain_id: number; block: number; time_utc: string };
   vaults: number;
@@ -149,9 +147,9 @@ export function checkCatalog(raw: unknown): Catalog {
     if (problem) throw new CatalogError(`The vault list has ${problem} for ${v.name}.`);
     return { ...v, validator: getAddress(v.validator), governor: getAddress(v.governor), vault: expected };
   });
-  const roster = vaults.filter((v) => v.compensation).length;
-  if (roster !== (c.compensation?.vaults ?? 0)) {
-    throw new CatalogError("The vault list's compensation roster is incomplete.");
+  const withCompensation = vaults.filter((v) => v.compensation).length;
+  if (withCompensation !== (c.compensation?.vaults ?? 0)) {
+    throw new CatalogError("The vault list's compensation entries are incomplete.");
   }
   return { ...c, token: getAddress(c.token), reserve: getAddress(c.reserve), vaults };
 }

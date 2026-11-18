@@ -220,7 +220,7 @@ class CompensationTest(unittest.TestCase):
         self.assertIsNone(entries[4])  # not a migration vault
         self.assertEqual(got["compensation"]["vaults"], 3)
         self.assertEqual(got["compensation"]["signatures_as_of"], {"chain_id": 8453, "block": 123, "time_utc": "2026-10-29T02:11:13Z"})
-        self.assertEqual([i["name"] for i in got["compensation"]["inputs"]], list(bvc.COMPENSATION_FILES))
+        self.assertNotIn("inputs", got["compensation"])  # the catalog is published; input hashes stay local
 
     def test_changes_nothing_else_and_can_rerun(self):
         got = bvc.attach_compensation(self.catalog, self.folder)

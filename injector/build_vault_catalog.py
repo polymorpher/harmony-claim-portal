@@ -332,13 +332,15 @@ def verified_inputs(folder: Path) -> dict[str, str]:
 
 
 def compensation_roster(folder: Path) -> tuple[dict[str, dict], dict]:
-    """vault -> its catalog `compensation` entry, and the catalog's top-level record of the inputs.
+    """vault -> its catalog `compensation` entry, and the catalog's top-level record of the snapshot.
 
-    The roster is the design's migration vaults with a positive starting deposit. A vault with an
-    accepted signature at the eligibility snapshot carries its accepted agreement ids and earning
-    start; the others carry the agreement ids the page reads for a later signature.
+    The entries cover the design's migration vaults with a positive starting deposit. A vault with
+    an accepted signature at the eligibility snapshot carries its accepted agreement ids and
+    earning start; the others carry the agreement ids the page reads for a later signature. Other
+    vaults take part from a signature the page reads live. The inputs' hashes stay in the pinned
+    folder: the catalog is published.
     """
-    pinned = verified_inputs(folder)
+    verified_inputs(folder)
     inputs = json.loads((folder / "inputs.json").read_text(encoding="utf-8"))
     eligibility = json.loads((folder / "current-eligibility.json").read_text(encoding="utf-8"))
     starting = {v["vault"].lower(): int(v["initial_deposit_atto"]) for v in inputs["vaults"]}
@@ -363,7 +365,6 @@ def compensation_roster(folder: Path) -> tuple[dict[str, dict], dict]:
         roster[vault] = entry
     meta = {
         "program": "Smooth EPoS",
-        "inputs": [{"name": n, "sha256": pinned[n]} for n in COMPENSATION_FILES],
         "signatures_as_of": {"chain_id": int(eligibility["chain_id"]), "block": int(eligibility["snapshot_block"]),
                              "time_utc": eligibility["snapshot_utc"]},
         "vaults": len(roster),
@@ -524,8 +525,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.compensation_only:
         catalog = attach_compensation(json.loads(out.read_text(encoding="utf-8")), Path(args.compensation_inputs).expanduser())
         listed = [v for v in catalog["vaults"] if "compensation" in v]
-        summary = (f"{len(listed)} of {len(catalog['vaults'])} vaults in the compensation roster, "
-                   f"{sum(1 for v in listed if 'accepted' in v['compensation'])} accepted at the snapshot")
+        summary = (f"{len(listed)} of {len(catalog['vaults'])} vaults have a starting deposit, "
+                   f"{sum(1 for v in listed if 'accepted' in v['compensation'])} of them signed at the snapshot")
     elif args.agreements_only:
         before = json.loads(out.read_text(encoding="utf-8"))
         catalog = refresh_agreements(before, args.governor_agreements, base_rpcs(args))

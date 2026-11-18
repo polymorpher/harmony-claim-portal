@@ -138,14 +138,15 @@ migration repo nor the Harmony RPC. The registry is read through `--base-rpc`
 BASE_RPC_URLS=https://base-mainnet.g.alchemy.com/v2/<key> python3 build_vault_catalog.py --agreements-only
 ```
 
-On mainnet each vault in the Smooth EPoS compensation roster also gets a
+On mainnet each of the Smooth EPoS design's migration vaults also gets a
 `compensation` entry, and the catalog a top-level `compensation` record of the
-inputs and the eligibility snapshot. The inputs are a pinned copy, in
+eligibility snapshot. The inputs are a pinned copy, in
 `--compensation-inputs` (default `../data/smooth-epos-20261104`, git-ignored),
 of the design's `inputs.json` (the migration vaults and their starting
 deposits) and the agreement eligibility audit's `current-eligibility.json`.
-The folder's `SHA256SUMS` must list both and match every file it lists. The
-roster is the vaults with a positive starting deposit. Each entry has:
+The folder's `SHA256SUMS` must list both and match every file it lists; the
+hashes stay there, out of the published catalog. Entries go to the vaults with
+a positive starting deposit. Each entry has:
 
 - `starting_deposit_atto`;
 - `accepted`, when a signature counted at the audit's Base snapshot: the
@@ -154,9 +155,10 @@ roster is the vaults with a positive starting deposit. Each entry has:
   2026-09-10T14:00:00Z, a later one from its own time);
 - otherwise `watch_ids`, the agreement ids the page reads for a later signature.
 
-The build stops if a roster vault is missing from the catalog or has another
-validator there, or if an audited earning start does not follow that rule.
-Vaults outside the roster carry no entry. `--compensation-only` rewrites only
+The build stops if one of these vaults is missing from the catalog or has
+another validator there, or if an audited earning start does not follow that
+rule. Other vaults carry no entry; the page counts them from a signature it
+reads live, and their credited deposits only. `--compensation-only` rewrites only
 these entries and the top-level record in the existing `--out` catalog,
 without network access. Without the inputs folder, or on another chain, the
 full build writes no compensation block and warns.
