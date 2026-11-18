@@ -1,9 +1,9 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Hex } from "viem";
 import { readSignatureTimes, type SignatureWatch } from "./agreements";
 import type { Catalog, CatalogVault } from "./catalog";
-import { firstBlockAtOrAfter, publicClient, readBlockTimes, readRosterLogs } from "./chain";
+import { firstBlockAtOrAfter, publicClient, readBlockTimes, readDeployed, readProgramLogs } from "./chain";
 import {
   accrue,
   books,
@@ -20,7 +20,7 @@ import {
   type VaultNow,
 } from "./compensation";
 
-export interface RosterVault {
+export interface ProgramVault {
   entry: CatalogVault;
   book: VaultBook | undefined;
   /** Counted deposit S. */
@@ -37,7 +37,8 @@ export interface RosterVault {
 
 export interface Compensation {
   asOf: { block: bigint; time: number };
-  roster: Map<string, RosterVault>;
+  /** Every deployed vault: each takes part from its governor agreement's signature. */
+  program: Map<string, ProgramVault>;
   vaults: VaultNow[];
   changes: (Change & { blockNumber: bigint })[];
   starting: Map<string, bigint>;
@@ -47,33 +48,64 @@ export interface Compensation {
 }
 
 const seconds = (utc: string) => Date.parse(utc) / 1000;
+const ESTIMATES_KEY = "hcp.vault.estimates";
 
-/** The estimate's inputs for every roster vault; null until all of them have loaded. */
-export function useCompensation(catalog: Catalog): { data: Compensation | null; error: boolean } {
-  const roster = useMemo(() => catalog.vaults.filter((v) => v.compensation), [catalog.vaults]);
-  const addresses = useMemo(() => roster.map((v) => v.vault), [roster]);
+/** Estimates are read only after the visitor asks for them; the choice lasts for the browser tab. */
+export function useEstimatesShown(): [boolean, () => void] {
+  const [shown, setShown] = useState(() => {
+    try {
+      return sessionStorage.getItem(ESTIMATES_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const show = useCallback(() => {
+    try {
+      sessionStorage.setItem(ESTIMATES_KEY, "1");
+    } catch {
+      // Without storage the choice lasts until the page is left.
+    }
+    setShown(true);
+  }, []);
+  return [shown, show];
+}
+
+/** The estimate's inputs for every deployed vault; null until all of them have loaded or while `enabled` is false. */
+export function useCompensation(catalog: Catalog, enabled: boolean): { data: Compensation | null; error: boolean } {
+  const client = publicClient(catalog.chain_id);
+  const deployed = useQuery({
+    queryKey: ["vault-deployed", catalog.chain_id],
+    queryFn: () => readDeployed(client, catalog),
+    enabled,
+    refetchInterval: 300_000,
+  });
+  const program = useMemo(() => {
+    const live = new Set(deployed.data ?? []);
+    return deployed.data ? catalog.vaults.filter((v) => live.has(v.vault)) : null;
+  }, [catalog.vaults, deployed.data]);
+  const addresses = useMemo(() => program?.map((v) => v.vault) ?? [], [program]);
   const logs = useQuery({
-    queryKey: ["roster-logs", catalog.chain_id, addresses.length],
-    queryFn: () => readRosterLogs(publicClient(catalog.chain_id), addresses, catalog.start_block),
-    enabled: addresses.length > 0,
+    queryKey: ["program-logs", catalog.chain_id, addresses.join()],
+    queryFn: () => readProgramLogs(client, addresses, catalog.start_block),
+    enabled: enabled && addresses.length > 0,
     refetchInterval: 60_000,
   });
   const watches = useMemo<SignatureWatch[]>(
     () =>
-      roster
-        .filter((v) => !v.compensation!.accepted)
+      (program ?? [])
+        .filter((v) => !v.compensation?.accepted)
         .map((v) => ({
           vault: v.vault,
           validator: v.validator,
-          ids: [...new Set([...(v.compensation!.watch_ids ?? []), ...(v.agreement ? [v.agreement.id.toLowerCase()] : [])])] as Hex[],
+          ids: [...new Set([...(v.compensation?.watch_ids ?? []), ...(v.agreement ? [v.agreement.id.toLowerCase()] : [])])] as Hex[],
         }))
         .filter((w) => w.ids.length > 0),
-    [roster],
+    [program],
   );
   const signatures = useQuery({
     queryKey: ["signature-times", watches.map((w) => w.ids.join()).join()],
     queryFn: () => readSignatureTimes(watches),
-    enabled: watches.length > 0,
+    enabled: enabled && watches.length > 0,
     staleTime: 60_000,
     refetchInterval: 120_000,
     retry: 1,
@@ -81,22 +113,23 @@ export function useCompensation(catalog: Catalog): { data: Compensation | null; 
   const waitingForSignatures = watches.length > 0 && signatures.isPending;
 
   const data = useMemo((): Compensation | null => {
-    if (!logs.data || waitingForSignatures) return null;
+    if (!enabled || !program || !logs.data || waitingForSignatures) return null;
     const changes = changesFromLogs(logs.data.logs, catalog.reserve);
     const state = books(changes);
     const late = signatures.data;
-    const out = new Map<string, RosterVault>();
+    const out = new Map<string, ProgramVault>();
     const starting = new Map<string, bigint>();
     const starts = new Map<string, number>();
-    for (const entry of roster) {
+    for (const entry of program) {
       const key = entry.vault.toLowerCase();
-      const c = entry.compensation!;
-      const lateTime = c.accepted ? undefined : late?.get(key);
-      const firstSigned = c.accepted ? seconds(c.accepted.first_signed_utc) : (lateTime ?? null);
-      const start = c.accepted ? seconds(c.accepted.earns_from_utc) : lateTime !== undefined ? earnsFrom(lateTime) : null;
+      const accepted = entry.compensation?.accepted;
+      const lateTime = accepted ? undefined : late?.get(key);
+      const firstSigned = accepted ? seconds(accepted.first_signed_utc) : (lateTime ?? null);
+      const start = accepted ? seconds(accepted.earns_from_utc) : lateTime !== undefined ? earnsFrom(lateTime) : null;
       const book = state.get(key);
-      const deposits = counted(book, BigInt(c.starting_deposit_atto));
-      starting.set(key, BigInt(c.starting_deposit_atto));
+      const startingDeposit = BigInt(entry.compensation?.starting_deposit_atto ?? 0);
+      const deposits = counted(book, startingDeposit);
+      starting.set(key, startingDeposit);
       if (start !== null) starts.set(key, start);
       out.set(key, {
         entry,
@@ -112,21 +145,21 @@ export function useCompensation(catalog: Catalog): { data: Compensation | null; 
     }
     return {
       asOf: { block: logs.data.toBlock, time: logs.data.time },
-      roster: out,
+      program: out,
       vaults: [...out].map(([vault, r]) => ({ vault, deposits: r.deposits, eligible: r.eligible })),
       changes,
       starting,
       earnsFrom: starts,
       signaturesLive: watches.length === 0 || signatures.data !== undefined,
     };
-  }, [logs.data, waitingForSignatures, signatures.data, roster, watches.length, catalog.reserve]);
+  }, [enabled, program, logs.data, waitingForSignatures, signatures.data, watches.length, catalog.reserve]);
 
-  return { data, error: logs.isError };
+  return { data, error: deployed.isError || logs.isError };
 }
 
 /**
- * This quarter so far for one eligible roster vault: every roster vault's balance changes and
- * this vault's fee and governor changes, timed by their blocks. Null while the block times load.
+ * This quarter so far for one eligible vault: every deployed vault's balance changes and this
+ * vault's fee and governor changes, timed by their blocks. Null while the block times load.
  */
 export function useQuarterSoFar(
   catalog: Catalog,
@@ -137,19 +170,19 @@ export function useQuarterSoFar(
   const client = publicClient(catalog.chain_id);
   const quarter = comp ? quarterAt(comp.asOf.time) : null;
   const key = entry.vault.toLowerCase();
-  const inRoster = comp?.roster.get(key)?.eligible ?? false;
+  const eligible = comp?.program.get(key)?.eligible ?? false;
   const first = useQuery({
     queryKey: ["quarter-first-block", catalog.chain_id, quarter?.start ?? 0],
     queryFn: () => firstBlockAtOrAfter(client, quarter!.start, BigInt(catalog.start_block), comp!.asOf.block),
-    enabled: !!quarter && inRoster,
+    enabled: !!quarter && eligible,
     staleTime: Infinity,
   });
   const relevant = useMemo(
     () =>
-      comp && inRoster && first.data !== undefined
+      comp && eligible && first.data !== undefined
         ? comp.changes.filter((c) => (c.kind === "credit" || c.kind === "debit" || c.vault === key) && c.blockNumber >= first.data!)
         : null,
-    [comp, inRoster, first.data, key],
+    [comp, eligible, first.data, key],
   );
   const blocks = useMemo(() => [...new Set((relevant ?? []).map((c) => c.blockNumber))], [relevant]);
   const times = useQuery({
@@ -159,7 +192,7 @@ export function useQuarterSoFar(
     staleTime: Infinity,
   });
   const soFar = useMemo(() => {
-    if (!comp || !quarter || !inRoster || first.data === undefined || !times.data) return null;
+    if (!comp || !quarter || !eligible || first.data === undefined || !times.data) return null;
     const changes: TimedChange[] = comp.changes
       .filter((c) => c.kind === "credit" || c.kind === "debit" || c.vault === key)
       .map((c) => ({ ...c, time: c.blockNumber < first.data! ? quarter.start - 1 : times.data.get(c.blockNumber)! }));
@@ -175,6 +208,6 @@ export function useQuarterSoFar(
       quarter,
       until: comp.asOf.time,
     });
-  }, [comp, quarter, inRoster, first.data, times.data, key, entry.commission_rate, entry.governor, account]);
+  }, [comp, quarter, eligible, first.data, times.data, key, entry.commission_rate, entry.governor, account]);
   return { quarter, soFar, error: first.isError || times.isError };
 }

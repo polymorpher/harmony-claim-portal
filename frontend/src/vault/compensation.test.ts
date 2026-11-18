@@ -213,9 +213,11 @@ describe("quarter replay", () => {
     const r = roster(2, 10n * M);
     const unfunded = [r.changes[0], credit(r.vaults[1], holder(2), 10n * M, Q1.start + L / 2)];
     expect(run({ ...r, changes: unfunded, vault: r.vaults[1] }).vault).toBeCloseTo(QUARTER_USDT / 2, 6);
+    const noStart = new Map([...r.starting].map(([v, s], i) => [v, i === 1 ? 0n : s]));
+    expect(run({ ...r, starting: noStart, changes: unfunded, vault: r.vaults[1] }).vault).toBeCloseTo(QUARTER_USDT / 4, 6);
   });
 
-  it("ignores vaults outside the roster and vaults without an accepted signature", () => {
+  it("ignores vaults outside the program and vaults without a signature", () => {
     const r = roster(2);
     const outside = credit(vault(99), holder(99), 1_000n * M, Q1.start);
     const got = run({ ...r, changes: [...r.changes, outside], earnsFrom: new Map([[r.vaults[0], PROGRAM_START]]), vault: r.vaults[0] });

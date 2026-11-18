@@ -217,22 +217,32 @@ export async function firstBlockAtOrAfter(client: PublicClient, time: number, lo
   return high;
 }
 
+/** The catalog vaults that are deployed: their governor() read succeeds. */
+export async function readDeployed(client: PublicClient, catalog: Catalog): Promise<Address[]> {
+  const results = await client.multicall({
+    contracts: catalog.vaults.map((v) => ({ address: v.vault, abi: vaultAbi, functionName: "governor" }) as const),
+    allowFailure: true,
+    batchSize: MULTICALL_BATCH_BYTES,
+  });
+  return catalog.vaults.filter((_, i) => results[i].status === "success").map((v) => v.vault);
+}
+
 /** Blocks re-read on each refresh, so a reorged log near the head is replaced. */
 const REORG_DEPTH = 64n;
-const rosterLogs = new Map<string, { logs: AddressedLog[]; toBlock: bigint }>();
+const programLogs = new Map<string, { logs: AddressedLog[]; toBlock: bigint }>();
 
 /**
  * Every event of `vaults` since `fromBlock`, the block read up to and its time. Later calls
  * read only the blocks since the previous call (and the last few before it).
  */
-export async function readRosterLogs(
+export async function readProgramLogs(
   client: PublicClient,
   vaults: Address[],
   fromBlock: number,
 ): Promise<{ logs: AddressedLog[]; toBlock: bigint; time: number }> {
   const key = `${client.chain?.id ?? 0}:${vaults.map((v) => v.toLowerCase()).sort().join(",")}`;
   const head = await client.getBlock({ blockTag: "latest" });
-  const cached = rosterLogs.get(key);
+  const cached = programLogs.get(key);
   if (cached && head.number <= cached.toBlock) {
     return { logs: cached.logs, toBlock: cached.toBlock, time: (await readBlockTimes(client, [cached.toBlock])).get(cached.toBlock)! };
   }
@@ -242,7 +252,7 @@ export async function readRosterLogs(
     client.getLogs({ address: vaults, events: vaultEvents, fromBlock, toBlock, strict: true }),
   );
   const logs = [...(cached?.logs.filter((l) => l.blockNumber < from) ?? []), ...(fresh as unknown as AddressedLog[])];
-  rosterLogs.set(key, { logs, toBlock: head.number });
+  programLogs.set(key, { logs, toBlock: head.number });
   blockTimes.set(`${client.chain?.id ?? 0}:${head.number}`, Number(head.timestamp));
   return { logs, toBlock: head.number, time: Number(head.timestamp) };
 }

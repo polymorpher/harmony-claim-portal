@@ -12,7 +12,7 @@ import { CompensationNotice } from "./CompensationNotice";
 import { formatRounded } from "./breakdown";
 import { effectiveFee } from "./format";
 import { displayVaultName, vaultMatchesQuery } from "./names";
-import { useCompensation, type Compensation } from "./useCompensation";
+import { useCompensation, useEstimatesShown, type Compensation } from "./useCompensation";
 
 type Row = { v: CatalogVault; s: VaultState | undefined; signed: boolean; display: string };
 
@@ -30,7 +30,8 @@ export function VaultList({
   const [query, setQuery] = useState("");
   const [showPlanned, setShowPlanned] = useState(false);
   const [onlyMine, setOnlyMine] = useState(false);
-  const comp = useCompensation(catalog);
+  const [estimates, showEstimates] = useEstimatesShown();
+  const comp = useCompensation(catalog, estimates);
   const states = useQuery({
     queryKey: ["vault-states", catalog.chain_id, account ?? null],
     queryFn: () => readVaultStates(publicClient(catalog.chain_id), catalog, account),
@@ -100,13 +101,22 @@ export function VaultList({
         )}
       </p>
       <CompensationNotice />
-      <p className="small">
-        {comp.data
-          ? `Smooth EPoS estimates are USDT per quarter at current deposits, as of Ethereum block ${comp.data.asOf.block.toLocaleString()} (${formatUtc(new Date(comp.data.asOf.time * 1000).toISOString())}). Amounts waiting for funding are not counted until the vault is funded.`
-          : comp.error
-            ? "Could not read the vaults for the Smooth EPoS estimates. Try again in a moment."
-            : "Reading every vault in the program for the Smooth EPoS estimates…"}
-      </p>
+      {estimates ? (
+        <p className="small">
+          {comp.data
+            ? `Smooth EPoS estimates are USDT per quarter at current deposits, as of Ethereum block ${comp.data.asOf.block.toLocaleString()} (${formatUtc(new Date(comp.data.asOf.time * 1000).toISOString())}). Amounts waiting for funding are not counted until the vault is funded.`
+            : comp.error
+              ? "Could not read the vaults for the Smooth EPoS estimates. Try again in a moment."
+              : "Reading every vault for the Smooth EPoS estimates…"}
+        </p>
+      ) : (
+        <p>
+          <button type="button" onClick={showEstimates}>
+            Show compensation estimates
+          </button>{" "}
+          <span className="small">Reads every vault's deposits on Ethereum; takes a few seconds.</span>
+        </p>
+      )}
       <div className="lookup">
         <label htmlFor="vault-search">Search by name or address</label>
         <input
@@ -134,13 +144,13 @@ export function VaultList({
       {states.error && <p className="error">Could not read the vaults from Ethereum. Try again in a moment.</p>}
       {states.data && signed.length === 0 && unsigned.length === 0 && <p className="muted">No vault matches.</p>}
       {signed.length > 0 && (
-        <VaultTable rows={signed} account={account} agreements={agreements} fundingKnown={funding.data} comp={comp.data} />
+        <VaultTable rows={signed} account={account} agreements={agreements} fundingKnown={funding.data} estimates={estimates} comp={comp.data} />
       )}
       {unsigned.length > 0 && needle && (
         <>
           <h3 className="vault-fold-title">Without a signed governor agreement</h3>
           <p className="small">Delegators in these vaults do not receive quarterly compensation.</p>
-          <VaultTable rows={unsigned} account={account} agreements={agreements} fundingKnown={funding.data} comp={comp.data} />
+          <VaultTable rows={unsigned} account={account} agreements={agreements} fundingKnown={funding.data} estimates={estimates} comp={comp.data} />
         </>
       )}
       {unsigned.length > 0 && !needle && (
@@ -149,7 +159,7 @@ export function VaultList({
             Vaults without a signed governor agreement ({unsigned.length})
           </summary>
           <p className="small">Delegators in these vaults do not receive quarterly compensation.</p>
-          <VaultTable rows={unsigned} account={account} agreements={agreements} fundingKnown={funding.data} comp={comp.data} />
+          <VaultTable rows={unsigned} account={account} agreements={agreements} fundingKnown={funding.data} estimates={estimates} comp={comp.data} />
         </details>
       )}
     </section>
@@ -161,12 +171,14 @@ function VaultTable({
   account,
   agreements,
   fundingKnown,
+  estimates,
   comp,
 }: {
   rows: Row[];
   account: Address | undefined;
   agreements: AgreementInfo;
   fundingKnown: ReadonlyMap<string, bigint> | undefined;
+  estimates: boolean;
   comp: Compensation | null;
 }) {
   return (
@@ -177,14 +189,18 @@ function VaultTable({
             <th>Governor vault</th>
             <th className="num">Vault size (ONE)</th>
             <th className="num">Fee</th>
-            <th className="num" title="Smooth EPoS estimate for the vault, per quarter at current deposits, before the fee">
-              Est. USDT / quarter
-            </th>
-            <th className="num" title="What delegators earn per quarter per 1,000,000 ONE, after the fee">
-              Delegators / 1M ONE
-            </th>
+            {estimates && (
+              <>
+                <th className="num" title="Smooth EPoS estimate for the vault, per quarter at current deposits, before the fee">
+                  Est. USDT / quarter
+                </th>
+                <th className="num" title="What delegators earn per quarter per 1,000,000 ONE, after the fee">
+                  Delegators / 1M ONE
+                </th>
+              </>
+            )}
             {account && <th className="num">Your balance</th>}
-            {account && <th className="num">Your estimate</th>}
+            {account && estimates && <th className="num">Your estimate</th>}
           </tr>
         </thead>
         <tbody>
@@ -197,6 +213,7 @@ function VaultTable({
               account={account}
               agreements={agreements}
               fundingKnown={fundingKnown}
+              estimates={estimates}
               comp={comp}
             />
           ))}
@@ -216,10 +233,10 @@ function rowEstimate(
   account: Address | undefined,
 ): { reason: string } | { reason: null; e: VaultEstimate; yours: number } {
   const key = entry.vault.toLowerCase();
-  const r = comp?.roster.get(key);
-  if (!entry.compensation) return { reason: "Not in the program" };
-  if (!comp || !r) return { reason: "…" };
-  if (!r.eligible) return { reason: "Agreement not signed" };
+  if (!comp) return { reason: "…" };
+  const r = comp.program.get(key);
+  if (!r) return { reason: "-" };
+  if (!r.eligible) return { reason: entry.agreement ? "Agreement not signed" : "No agreement listed" };
   const held = account ? (r.book?.owners.get(account.toLowerCase()) ?? 0n) : undefined;
   const e = estimate(comp.vaults, key, r.fee, held);
   const governs = !!account && (r.book?.governor ?? entry.governor.toLowerCase()) === account.toLowerCase();
@@ -233,6 +250,7 @@ function VaultRow({
   account,
   agreements,
   fundingKnown,
+  estimates,
   comp,
 }: {
   entry: CatalogVault;
@@ -241,6 +259,7 @@ function VaultRow({
   account: Address | undefined;
   agreements: AgreementInfo;
   fundingKnown: ReadonlyMap<string, bigint> | undefined;
+  estimates: boolean;
   comp: Compensation | null;
 }) {
   const href = `/vault/${entry.vault}`;
@@ -273,18 +292,19 @@ function VaultRow({
         )}
       </td>
       <td className="num">{fee ? `${fee.percent}%` : "-"}</td>
-      {est.reason !== null ? (
-        <td className="num muted" colSpan={2}>
-          {est.reason}
-        </td>
-      ) : (
-        <>
-          <td className="num">{formatUsdt(est.e.perQuarter)}</td>
-          <td className="num">{est.e.perMillion === null ? "-" : formatUsdt(est.e.perMillion)}</td>
-        </>
-      )}
+      {estimates &&
+        (est.reason !== null ? (
+          <td className="num muted" colSpan={2}>
+            {est.reason}
+          </td>
+        ) : (
+          <>
+            <td className="num">{formatUsdt(est.e.perQuarter)}</td>
+            <td className="num">{est.e.perMillion === null ? "-" : formatUsdt(est.e.perMillion)}</td>
+          </>
+        ))}
       {account && <td className="num">{state?.held ? one(state.held.toString(), 2) : "-"}</td>}
-      {account && <td className="num">{est.reason === null && est.yours > 0 ? formatUsdt(est.yours) : "-"}</td>}
+      {account && estimates && <td className="num">{est.reason === null && est.yours > 0 ? formatUsdt(est.yours) : "-"}</td>}
     </tr>
   );
 }

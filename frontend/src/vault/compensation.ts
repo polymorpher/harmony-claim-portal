@@ -235,11 +235,11 @@ export function whatIf(vaults: readonly VaultNow[], vault: string, fee: number, 
 // ---- Quarter replay ------------------------------------------------------------------------
 
 export interface AccrualInput {
-  /** Every roster vault's changes, in chain order. */
+  /** Every program vault's changes, in chain order. */
   changes: readonly TimedChange[];
-  /** Roster vault -> starting deposit. Changes in other vaults are ignored. */
+  /** Program vault -> starting deposit (0 when it has none). Changes in other vaults are ignored. */
   starting: ReadonlyMap<string, bigint>;
-  /** Roster vaults with an accepted signature -> earning start. */
+  /** Program vaults with a signed agreement -> earning start. */
   earnsFrom: ReadonlyMap<string, number>;
   vault: string;
   /** The fee while `feeBps` is 0 or the vault is not deployed: the Harmony commission at the cutoff. */

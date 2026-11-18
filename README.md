@@ -193,8 +193,11 @@ the page shows that commission and, once a governor sets a fee, the change.
 
 ### Smooth EPoS compensation estimates
 
-Both pages show a live estimate of each vault's Smooth EPoS compensation
-(design: the governor workspace's `smooth-epos-compensation-2026-11-04`). Each
+Both pages offer a live estimate of each vault's Smooth EPoS compensation
+(design: the governor workspace's `smooth-epos-compensation-2026-11-04`).
+Nothing is read until the visitor clicks "Show compensation estimates" on the
+list or "Estimate compensation" on a vault page; the choice then lasts for the
+browser tab (`sessionStorage`). Each
 quarter's 343,000 USDT (quarters start 10 September, December, March and June
 at 14:00 UTC) is shared among the eligible vaults in proportion to their weight
 \(w = S/\sqrt{S + H}\), with S the vault's counted deposit in ONE and
@@ -206,36 +209,36 @@ the rest in proportion to their deposits. The logic is in
 - The list shows each eligible vault's USDT per quarter at current deposits,
   what delegators earn per 1,000,000 ONE after the fee, and, with a wallet
   connected, the account's estimate. Other vaults show why they have none:
-  the agreement is not signed, or the vault is not in the program.
+  the agreement is not signed, or governors.country lists no agreement.
 - The vault page adds the weight and share, the governor's and delegators'
   parts, this quarter so far and projected to its end, and a "deposit or
   withdraw X ONE" what-if that recomputes this vault with every other vault
   unchanged. When the governor role changed during the quarter, each governor's
   fee is shown for the time it governed.
-- **Roster and eligibility, from the catalog.** Only the design's migration
-  vaults with a starting deposit are in the program; later vaults show "Not in
-  the compensation program". Each roster vault carries its starting deposit
-  and the agreement signatures that count at the eligibility audit's Base
-  snapshot, earlier agreement versions included, with the earning start: a
-  signature through 1 October 2026 UTC earns from the program start, a later
-  one from its own time. Eligibility belongs to the vault; a governor transfer
-  changes only who receives the fee.
-- **Later signatures, from Base.** For roster vaults without a signature at
-  the snapshot, the page reads `getSignatureTimestamp(agreementId, validator)`
-  on the registry for the catalog's agreement ids (and `getParties` when an
-  agreement has signatures but none by the validator). It counts a signature
-  on the vault's governors.country agreement; it does not check the template.
-- **Deposits, from Ethereum.** One `getLogs` for the four vault events over
-  every roster vault since `start_block`, refreshed each minute from the last
-  block read. The counted deposit is the credited balance (each `Deposit`
+- **Eligibility.** Every deployed vault takes part once its governor agreement
+  is signed: a signature through 1 October 2026 UTC earns from the program
+  start, a later one from its own time. Eligibility belongs to the vault; a
+  governor transfer changes only who receives the fee, and a fee change counts
+  from the time it is made. For the design's migration vaults the catalog
+  carries the starting deposit and the signatures that count at the
+  eligibility audit's Base snapshot, earlier agreement versions included.
+- **Later signatures, from Base.** For every other deployed vault, the page
+  reads `getSignatureTimestamp(agreementId, validator)` on the registry for the
+  catalog's agreement ids (and `getParties` when an agreement has signatures
+  but none by the validator). It counts a signature on the vault's
+  governors.country agreement.
+- **Deposits, from Ethereum.** A `governor()` multicall finds the deployed
+  vaults; one `getLogs` reads their four vault events since `start_block`,
+  refreshed each minute from the last block read. The counted deposit is the
+  credited balance (each `Deposit`
   credits `delegator`, each `Withdraw` debits `caller`; a direct token transfer
   is not a deposit) plus the starting deposit while the reserve has not yet
   credited it, so funding replaces it and nothing counts twice. Other amounts
   waiting for funding are not counted and are shown as a note.
 - The quarter-to-date replay needs the timestamp of each block in the quarter
-  that changed a balance in any roster vault or this vault's fee or governor;
-  they are read once per session. No estimate is shown until every roster
-  vault has loaded, and every figure says the block and time it is as of.
+  that changed a balance in any vault or this vault's fee or governor; they
+  are read once per session. No estimate is shown until every deployed vault
+  has loaded, and every figure says the block and time it is as of.
 
 The estimate assumes current deposits and signers stay unchanged. Settlement
 rules (certified roots, micro-USDT floors, carries) are out of scope.

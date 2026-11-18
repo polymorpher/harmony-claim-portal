@@ -19,18 +19,20 @@ import {
 } from "./compensation";
 import { SMOOTH_EPOS_ESTIMATE } from "./CompensationNotice";
 import { effectiveFee, parseOne } from "./format";
-import { useCompensation, useQuarterSoFar, type Compensation, type RosterVault } from "./useCompensation";
+import { useCompensation, useEstimatesShown, useQuarterSoFar, type Compensation, type ProgramVault } from "./useCompensation";
 
 const dateOf = (t: number) => formatDate(new Date(t * 1000).toISOString());
 const usdt = (n: number) => `${formatUsdt(n)} USDT`;
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-function Eligibility({ entry, r }: { entry: CatalogVault; r: RosterVault }) {
+function Eligibility({ entry, r }: { entry: CatalogVault; r: ProgramVault }) {
   if (!r.eligible || r.earnsFrom === null || r.firstSigned === null) {
     return (
       <p>
-        <strong>Not earning:</strong> the governor agreement is not signed. Once it is, the vault earns from the time of
-        the signature.
+        <strong>Not earning:</strong>{" "}
+        {entry.agreement
+          ? "the governor agreement is not signed. Once it is, the vault earns from the time of the signature."
+          : "governors.country lists no governor agreement for this validator yet. Once one is signed, the vault earns from the time of the signature."}
       </p>
     );
   }
@@ -126,7 +128,7 @@ function QuarterTable({
   );
 }
 
-function WhatIf({ comp, vaultKey, r, held, isGovernor }: { comp: Compensation; vaultKey: string; r: RosterVault; held: bigint | undefined; isGovernor: boolean }) {
+function WhatIf({ comp, vaultKey, r, held, isGovernor }: { comp: Compensation; vaultKey: string; r: ProgramVault; held: bigint | undefined; isGovernor: boolean }) {
   const [mode, setMode] = useState<"deposit" | "withdraw">("deposit");
   const [text, setText] = useState("");
   const amount = parseOne(text);
@@ -193,7 +195,7 @@ function Body({
   pending: Totals;
 }) {
   const key = entry.vault.toLowerCase();
-  const r = comp.roster.get(key)!;
+  const r = comp.program.get(key)!;
   const held = account ? (r.book?.owners.get(account.toLowerCase()) ?? 0n) : undefined;
   const now = estimate(comp.vaults, key, r.fee, held);
   const governor = r.book?.governor ?? entry.governor.toLowerCase();
@@ -256,7 +258,9 @@ function Body({
         </li>
         {notCounted > 0n && (
           <li>
-            {pending.count > 0 && r.waiting === 0n ? `${pending.count.toLocaleString()} confirmed delegators with ` : "Confirmed wallets with "}
+            {pending.count > 0 && r.waiting === 0n
+              ? `${pending.count.toLocaleString()} confirmed ${pending.count === 1 ? "delegator" : "delegators"} with `
+              : "Confirmed wallets with "}
             {formatRounded(notCounted)} ONE wait for funding. They are not counted until the vault is funded.
           </li>
         )}
@@ -265,7 +269,7 @@ function Body({
           A signature on the vault's governors.country agreement counts, including earlier versions of it.
           {signaturesAsOf && ` Signatures after ${signaturesAsOf} are read live from Base.`}
           {!comp.signaturesLive && " That read failed, so only earlier signatures count for now."} A change of governor does not
-          affect eligibility; it changes only who receives the fee.
+          affect eligibility; it changes only who receives the fee. A fee change counts from the time it is made, not before.
         </li>
       </ul>
     </>
@@ -283,18 +287,33 @@ export function CompensationCard({
   account: string | undefined;
   pending: Totals;
 }) {
-  const comp = useCompensation(catalog);
+  const [shown, show] = useEstimatesShown();
+  const comp = useCompensation(catalog, shown);
   return (
     <section className="card">
       <h2>Smooth EPoS compensation (estimate)</h2>
-      {!entry.compensation ? (
-        <p>Not in the compensation program. Smooth EPoS covers the migration vaults that had a starting deposit when the program was set.</p>
+      {!shown ? (
+        <>
+          <p className="small">
+            The estimate reads every vault's deposits on Ethereum and the governor agreements on Base, which takes a few
+            seconds.
+          </p>
+          <p>
+            <button type="button" onClick={show}>
+              Estimate compensation
+            </button>
+          </p>
+        </>
       ) : comp.data ? (
-        <Body catalog={catalog} entry={entry} comp={comp.data} account={account} pending={pending} />
+        comp.data.program.has(entry.vault.toLowerCase()) ? (
+          <Body catalog={catalog} entry={entry} comp={comp.data} account={account} pending={pending} />
+        ) : (
+          <p>No vault is deployed for this validator, so it has nothing to earn on.</p>
+        )
       ) : comp.error ? (
         <p className="error">Could not read the vaults from Ethereum. Try again in a moment.</p>
       ) : (
-        <p className="muted">Reading every vault in the program; the estimate needs all of them…</p>
+        <p className="muted">Reading every vault; the estimate needs all of them…</p>
       )}
     </section>
   );
