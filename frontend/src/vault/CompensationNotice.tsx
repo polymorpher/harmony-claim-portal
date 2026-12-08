@@ -8,13 +8,16 @@ export const SMOOTH_EPOS_NOTICE =
 export const SMOOTH_EPOS_ESTIMATE =
   "Estimates assume today's deposits and signers stay unchanged. Payments depend on time-weighted balances and on every other vault.";
 
+export const SMOOTH_EPOS_PAYOUT =
+  "Each address is paid once a quarter: its total across all vaults, rounded down to the cent. Totals under 1 USDT are not paid.";
+
 export function CompensationNotice() {
   return (
     <div className="banner warn">
       <p>{COMPENSATION_NOTICE}</p>
       {/* TODO(design link): link "Smooth EPoS" to the published design once it has a public URL. */}
       <p>
-        {SMOOTH_EPOS_NOTICE} {SMOOTH_EPOS_ESTIMATE}
+        {SMOOTH_EPOS_NOTICE} {SMOOTH_EPOS_ESTIMATE} {SMOOTH_EPOS_PAYOUT}
       </p>
     </div>
   );

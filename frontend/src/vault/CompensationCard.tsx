@@ -17,7 +17,7 @@ import {
   type QuarterTotal,
   type VaultEstimate,
 } from "./compensation";
-import { SMOOTH_EPOS_ESTIMATE } from "./CompensationNotice";
+import { SMOOTH_EPOS_ESTIMATE, SMOOTH_EPOS_PAYOUT } from "./CompensationNotice";
 import { effectiveFee, parseOne } from "./format";
 import { useCompensation, useEstimatesShown, useQuarterSoFar, type Compensation, type ProgramVault } from "./useCompensation";
 
@@ -253,6 +253,7 @@ function Body({
       {r.eligible && <WhatIf comp={comp} vaultKey={key} r={r} held={held} isGovernor={isGovernor} />}
       <ul className="small compensation-notes">
         <li>{SMOOTH_EPOS_ESTIMATE}</li>
+        <li>{SMOOTH_EPOS_PAYOUT}</li>
         <li>
           As of Ethereum block {comp.asOf.block.toLocaleString()}, {formatUtc(new Date(comp.asOf.time * 1000).toISOString())}.
         </li>

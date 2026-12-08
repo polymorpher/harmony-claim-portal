@@ -242,8 +242,10 @@ the rest in proportion to their deposits. The logic is in
   are read once per session. No estimate is shown until every deployed vault
   has loaded, and every figure says the block and time it is as of.
 
-The estimate assumes current deposits and signers stay unchanged. Settlement
-rules (certified roots, micro-USDT floors, carries) are out of scope.
+The estimate assumes current deposits and signers stay unchanged. Each address
+is paid once a quarter: its total across all vaults, rounded down to the cent;
+totals under 1 USDT are not paid, and nothing carries over. The pages say so
+next to the estimates.
 
 With a connected wallet the page withdraws (to the connected address by
 default; another address takes a second confirmation), deposits from the
