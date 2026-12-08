@@ -234,7 +234,9 @@ the rest in proportion to their deposits. The logic is in
   credits `delegator`, each `Withdraw` debits `caller`; a direct token transfer
   is not a deposit) plus the starting deposit while the reserve has not yet
   credited it, so funding replaces it and nothing counts twice. Other amounts
-  waiting for funding are not counted and are shown as a note.
+  waiting for funding are not counted and are shown as a note. For a connected
+  wallet, the reserve's credits that fund the starting deposit (its first
+  credits to the vault, up to that amount) count from the program start too.
 - The quarter-to-date replay needs the timestamp of each block in the quarter
   that changed a balance in any vault or this vault's fee or governor; they
   are read once per session. No estimate is shown until every deployed vault

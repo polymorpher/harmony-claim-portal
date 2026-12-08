@@ -246,6 +246,7 @@ export interface AccrualInput {
   fallbackFee: number;
   /** Who governs before the deployment event sets the governor: the catalog's initial governor. */
   initialGovernor: string;
+  /** Lower case. Its reserve credits that fund the starting deposit count from the program start. */
   account?: string;
   quarter: Quarter;
   /** Accrue over [quarter.start, min(until, quarter.end)). */
@@ -266,6 +267,24 @@ export interface Accrual {
 }
 
 /**
+ * The account's reserve credits that fund `vault`'s starting deposit: the reserve's first credits
+ * to the vault, in chain order, up to the starting deposit. Like the starting deposit itself, they
+ * count from the program start.
+ */
+function startingCredits(changes: readonly TimedChange[], vault: string, starting: bigint, account: string): Map<TimedChange, bigint> {
+  const out = new Map<TimedChange, bigint>();
+  let room = starting;
+  for (const c of changes) {
+    if (room <= 0n) break;
+    if (c.vault !== vault || c.kind !== "credit" || !c.fromReserve) continue;
+    const part = c.amount < room ? c.amount : room;
+    room -= part;
+    if (c.owner === account) out.set(c, part);
+  }
+  return out;
+}
+
+/**
  * Splits the quarter at every change (any vault's balance, an earning start, this vault's fee or
  * governor) and adds each period's allocation. Changes with the same timestamp apply together.
  */
@@ -279,6 +298,8 @@ export function accrue(input: AccrualInput): Accrual {
     .filter(({ c }) => input.starting.has(c.vault))
     .sort((a, b) => a.c.time - b.c.time || a.i - b.i)
     .map(({ c }) => c);
+  const funding = account ? startingCredits(changes, vault, input.starting.get(vault) ?? 0n, account) : new Map<TimedChange, bigint>();
+  let unfunded = [...funding.values()].reduce((sum, part) => sum + part, 0n);
   const state = new Map<string, VaultBook>();
   const weights = new Map<string, number>();
   const book = (v: string) => {
@@ -302,6 +323,7 @@ export function accrue(input: AccrualInput): Accrual {
     const touched = new Set<string>();
     while (next < changes.length && changes[next].time <= t) {
       apply(book(changes[next].vault), changes[next]);
+      unfunded -= funding.get(changes[next]) ?? 0n;
       touched.add(changes[next].vault);
       next++;
     }
@@ -326,7 +348,8 @@ export function accrue(input: AccrualInput): Accrual {
         out.governors.set(governor, (out.governors.get(governor) ?? 0) + fee * allocation);
         out.delegators += (1 - fee) * allocation;
         if (account) {
-          out.account += depositorPart(allocation, fee, b.owners.get(account) ?? 0n, counted(b, input.starting.get(vault) ?? 0n));
+          const held = (b.owners.get(account) ?? 0n) + unfunded;
+          out.account += depositorPart(allocation, fee, held, counted(b, input.starting.get(vault) ?? 0n));
         }
       }
     }

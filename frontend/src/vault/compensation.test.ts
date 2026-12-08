@@ -217,6 +217,26 @@ describe("quarter replay", () => {
     expect(run({ ...r, starting: noStart, changes: unfunded, vault: r.vaults[1] }).vault).toBeCloseTo(QUARTER_USDT / 4, 6);
   });
 
+  it("counts an account's funding of the starting deposit from the program start", () => {
+    const r = roster(2, 10n * M);
+    const mid = Q1.start + L / 2;
+    const funded = [
+      r.changes[0],
+      credit(r.vaults[1], holder(2), 4n * M, mid),
+      credit(r.vaults[1], holder(3), 6n * M, mid),
+      credit(r.vaults[1], holder(2), 5n * M, mid + 10),
+    ];
+    const got = (account: string) => run({ ...r, changes: funded, vault: r.vaults[1], account });
+    const total = got(holder(2));
+    expect(total.vault).toBeCloseTo(
+      (QUARTER_USDT * (L / 2 + 10)) / L / 2 + (QUARTER_USDT * (Q1.end - mid - 10) * weight(15e6)) / L / (weight(10e6) + weight(15e6)),
+      6,
+    );
+    const late = (QUARTER_USDT * (Q1.end - mid - 10) * weight(15e6)) / L / (weight(10e6) + weight(15e6));
+    expect(total.account).toBeCloseTo(0.9 * ((total.vault - late) * 0.4 + late * (9 / 15)), 6);
+    expect(got(holder(2)).account + got(holder(3)).account).toBeCloseTo(total.delegators, 6);
+  });
+
   it("ignores vaults outside the program and vaults without a signature", () => {
     const r = roster(2);
     const outside = credit(vault(99), holder(99), 1_000n * M, Q1.start);
