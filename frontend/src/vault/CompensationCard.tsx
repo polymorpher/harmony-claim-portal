@@ -13,13 +13,11 @@ import {
   REFERENCE_ONE,
   SIGNING_GRACE_END,
   whatIf,
-  type Accrual,
-  type QuarterTotal,
   type VaultEstimate,
 } from "./compensation";
-import { SMOOTH_EPOS_ESTIMATE, SMOOTH_EPOS_PAYOUT } from "./CompensationNotice";
+import { SMOOTH_EPOS_BEFORE_FUNDING, SMOOTH_EPOS_ESTIMATE, SMOOTH_EPOS_PAYOUT } from "./CompensationNotice";
 import { effectiveFee, parseOne } from "./format";
-import { useCompensation, useEstimatesShown, useQuarterSoFar, type Compensation, type ProgramVault } from "./useCompensation";
+import { useCompensation, useEstimatesShown, useLastQuarter, useQuarterSoFar, type Compensation, type ProgramVault } from "./useCompensation";
 
 const dateOf = (t: number) => formatDate(new Date(t * 1000).toISOString());
 const usdt = (n: number) => `${formatUsdt(n)} USDT`;
@@ -65,23 +63,13 @@ function yoursOf(e: VaultEstimate, isGovernor: boolean): number {
   return (e.yours ?? 0) + (isGovernor ? e.governor : 0);
 }
 
-function QuarterTable({
-  soFar,
-  total,
-  asOf,
-  account,
-  governor,
-}: {
-  soFar: Accrual;
-  total: QuarterTotal;
-  asOf: number;
-  account: string | undefined;
-  governor: string;
-}) {
+type QuarterRow = { vault: number; governors: Map<string, number>; delegators: number; account: number };
+
+/** Rows of a quarter's amounts; the last row's fees split by governor when the role changed. */
+function QuarterTable({ rows, account, governor }: { rows: [string, QuarterRow][]; account: string | undefined; governor: string }) {
   const fees = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-  const mine = (row: { account: number; governors: Map<string, number> }) =>
-    row.account + (account ? (row.governors.get(account.toLowerCase()) ?? 0) : 0);
-  const governors = [...total.governors].filter(([, v]) => v > 0);
+  const mine = (row: QuarterRow) => row.account + (account ? (row.governors.get(account.toLowerCase()) ?? 0) : 0);
+  const governors = [...rows[rows.length - 1][1].governors].filter(([, v]) => v > 0);
   return (
     <>
       <table className="compensation">
@@ -95,20 +83,15 @@ function QuarterTable({
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>So far, to {formatUtc(new Date(asOf * 1000).toISOString())}</td>
-            <td className="num">{formatUsdt(soFar.vault)}</td>
-            <td className="num">{formatUsdt(fees(soFar.governors))}</td>
-            <td className="num">{formatUsdt(soFar.delegators)}</td>
-            {account && <td className="num">{formatUsdt(mine(soFar))}</td>}
-          </tr>
-          <tr>
-            <td>Projected for the quarter</td>
-            <td className="num">{formatUsdt(total.vault)}</td>
-            <td className="num">{formatUsdt(fees(total.governors))}</td>
-            <td className="num">{formatUsdt(total.delegators)}</td>
-            {account && <td className="num">{formatUsdt(mine(total))}</td>}
-          </tr>
+          {rows.map(([label, row]) => (
+            <tr key={label}>
+              <td>{label}</td>
+              <td className="num">{formatUsdt(row.vault)}</td>
+              <td className="num">{formatUsdt(fees(row.governors))}</td>
+              <td className="num">{formatUsdt(row.delegators)}</td>
+              {account && <td className="num">{formatUsdt(mine(row))}</td>}
+            </tr>
+          ))}
         </tbody>
       </table>
       {governors.length > 1 && (
@@ -203,6 +186,7 @@ function Body({
   const fee = effectiveFee(r.book?.feeBps ?? 0, entry.commission_rate);
   const { quarter, soFar, error } = useQuarterSoFar(catalog, comp, entry, account);
   const total = soFar && quarter ? projectQuarter(soFar, now, quarter, governor) : null;
+  const last = useLastQuarter(catalog, comp, entry, account);
   const notCounted = pending.atto - r.waiting;
   const signaturesAsOf = catalog.compensation ? formatDate(catalog.compensation.signatures_as_of.time_utc) : null;
 
@@ -235,13 +219,34 @@ function Body({
           )}
         </div>
       )}
+      {last.quarter && (
+        <div className="block">
+          <h3>
+            Quarter {last.quarter.number}: {dateOf(last.quarter.start)} to {dateOf(last.quarter.end)} (ended)
+          </h3>
+          {last.total ? (
+            <QuarterTable rows={[["Whole quarter", last.total]]} account={account} governor={governor} />
+          ) : last.error ? (
+            <p className="error">Could not read the event times. Try again in a moment.</p>
+          ) : (
+            <p className="muted">Reading the times of the quarter's deposits and withdrawals…</p>
+          )}
+        </div>
+      )}
       {quarter && r.eligible && (
         <div className="block">
           <h3>
             Quarter {quarter.number}: {dateOf(quarter.start)} to {dateOf(quarter.end)}
           </h3>
           {soFar && total ? (
-            <QuarterTable soFar={soFar} total={total} asOf={comp.asOf.time} account={account} governor={governor} />
+            <QuarterTable
+              rows={[
+                [`So far, to ${formatUtc(new Date(comp.asOf.time * 1000).toISOString())}`, soFar],
+                ["Projected for the quarter", total],
+              ]}
+              account={account}
+              governor={governor}
+            />
           ) : error ? (
             <p className="error">Could not read the event times. Try again in a moment.</p>
           ) : (
@@ -254,6 +259,7 @@ function Body({
       <ul className="small compensation-notes">
         <li>{SMOOTH_EPOS_ESTIMATE}</li>
         <li>{SMOOTH_EPOS_PAYOUT}</li>
+        <li>{SMOOTH_EPOS_BEFORE_FUNDING}</li>
         <li>
           As of Ethereum block {comp.asOf.block.toLocaleString()}, {formatUtc(new Date(comp.asOf.time * 1000).toISOString())}.
         </li>

@@ -8,6 +8,9 @@ export const SMOOTH_EPOS_NOTICE =
 export const SMOOTH_EPOS_ESTIMATE =
   "Estimates assume today's deposits and signers stay unchanged. Payments depend on time-weighted balances and on every other vault.";
 
+export const SMOOTH_EPOS_BEFORE_FUNDING =
+  "Before a vault was funded, each delegator's planned deposit counts only as far as the delegator kept it in signed vaults afterwards; moving to another signed vault within 7 days counts as keeping it.";
+
 export const SMOOTH_EPOS_PAYOUT =
   "Each address is paid once a quarter: its total across all vaults, rounded down to the cent. Totals under 1 USDT are not paid.";
 

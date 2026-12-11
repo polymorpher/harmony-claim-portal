@@ -12,6 +12,7 @@ import {
   earnsFrom,
   feeFraction,
   quarterAt,
+  QUARTERS,
   startingPlan,
   type Accrual,
   type Change,
@@ -168,10 +169,38 @@ export function useQuarterSoFar(
   entry: CatalogVault,
   account: string | undefined,
 ): { quarter: Quarter | null; soFar: Accrual | null; error: boolean } {
-  const client = publicClient(catalog.chain_id);
   const quarter = comp ? quarterAt(comp.asOf.time) : null;
+  const eligible = comp?.program.get(entry.vault.toLowerCase())?.eligible ?? false;
+  const { result, error } = useReplay(catalog, comp, entry, account, eligible ? quarter : null, comp?.asOf.time ?? 0);
+  return { quarter, soFar: result, error };
+}
+
+/** The quarter before the current one, whole, for a vault that earned in it. */
+export function useLastQuarter(
+  catalog: Catalog,
+  comp: Compensation | null,
+  entry: CatalogVault,
+  account: string | undefined,
+): { quarter: Quarter | null; total: Accrual | null; error: boolean } {
+  const quarter = comp ? (QUARTERS.filter((q) => q.end <= comp.asOf.time).at(-1) ?? null) : null;
+  const start = comp?.earnsFrom.get(entry.vault.toLowerCase());
+  const earned = !!quarter && start !== undefined && start < quarter.end;
+  const { result, error } = useReplay(catalog, comp, entry, account, earned ? quarter : null, quarter?.end ?? 0);
+  return { quarter: earned ? quarter : null, total: result, error };
+}
+
+/** One vault's accrual over `quarter` until `until`; null while disabled or while block times load. */
+function useReplay(
+  catalog: Catalog,
+  comp: Compensation | null,
+  entry: CatalogVault,
+  account: string | undefined,
+  quarter: Quarter | null,
+  until: number,
+): { result: Accrual | null; error: boolean } {
+  const client = publicClient(catalog.chain_id);
   const key = entry.vault.toLowerCase();
-  const eligible = comp?.program.get(key)?.eligible ?? false;
+  const eligible = quarter !== null;
   const first = useQuery({
     queryKey: ["quarter-first-block", catalog.chain_id, quarter?.start ?? 0],
     queryFn: () => firstBlockAtOrAfter(client, quarter!.start, BigInt(catalog.start_block), comp!.asOf.block),
@@ -192,15 +221,16 @@ export function useQuarterSoFar(
     enabled: relevant !== null,
     staleTime: Infinity,
   });
-  const soFar = useMemo(() => {
+  const result = useMemo(() => {
     if (!comp || !quarter || !eligible || first.data === undefined || !times.data) return null;
     const changes: TimedChange[] = comp.changes
       .filter((c) => c.kind === "credit" || c.kind === "debit" || c.vault === key)
       .map((c) => ({ ...c, time: c.blockNumber < first.data! ? quarter.start - 1 : times.data.get(c.blockNumber)! }));
     if (changes.some((c) => c.time === undefined)) return null;
+    const end = Math.min(until, quarter.end);
     const plan = startingPlan(changes, comp.starting, {
-      signed: new Set(comp.earnsFrom.keys()),
-      end: Math.min(comp.asOf.time + 1, quarter.end),
+      signed: new Set([...comp.earnsFrom].filter(([, start]) => start <= end).map(([v]) => v)),
+      end: Math.min(until + 1, quarter.end),
     });
     return accrue({
       changes,
@@ -211,9 +241,9 @@ export function useQuarterSoFar(
       initialGovernor: entry.governor,
       account: account?.toLowerCase(),
       quarter,
-      until: comp.asOf.time,
+      until,
       plan,
     });
-  }, [comp, quarter, eligible, first.data, times.data, key, entry.commission_rate, entry.governor, account]);
-  return { quarter, soFar, error: first.isError || times.isError };
+  }, [comp, quarter, eligible, first.data, times.data, key, entry.commission_rate, entry.governor, account, until]);
+  return { result, error: first.isError || times.isError };
 }
