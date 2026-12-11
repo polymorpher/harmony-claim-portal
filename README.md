@@ -211,7 +211,8 @@ the rest in proportion to their deposits. The logic is in
   connected, the account's estimate. Other vaults show why they have none:
   the agreement is not signed, or governors.country lists no agreement.
 - The vault page adds the weight and share, the governor's and delegators'
-  parts, this quarter so far and projected to its end, and a "deposit or
+  parts, the quarter that ended last (whole), this quarter so far and projected
+  to its end, and a "deposit or
   withdraw X ONE" what-if that recomputes this vault with every other vault
   unchanged. When the governor role changed during the quarter, each governor's
   fee is shown for the time it governed.
