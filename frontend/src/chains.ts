@@ -87,16 +87,20 @@ export function explorer(chainId: number): string {
   return CHAINS[chainId]?.explorer ?? CHAINS[mainnet.id].explorer;
 }
 
-const clients = new Map<number, PublicClient>();
+const clients = new Map<string, PublicClient>();
 
-export function publicClient(chainId: number): PublicClient {
-  let client = clients.get(chainId);
+/** `batched` sends concurrent requests together, up to 50 per HTTP request, for reads of many blocks. */
+export function publicClient(chainId: number, batched = false): PublicClient {
+  const key = `${chainId}:${batched}`;
+  let client = clients.get(key);
   if (!client) {
     client = createPublicClient({
       chain: chainById(chainId),
-      transport: fallback(info(chainId).rpcUrls.map((url) => http(url, { retryCount: 1, timeout: 20_000 }))),
+      transport: fallback(
+        info(chainId).rpcUrls.map((url) => http(url, { retryCount: 1, timeout: 20_000, batch: batched ? { batchSize: 50 } : false })),
+      ),
     });
-    clients.set(chainId, client);
+    clients.set(key, client);
   }
   return client;
 }

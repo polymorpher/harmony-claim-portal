@@ -4,6 +4,8 @@ import type { VaultLog } from "./activity";
 import { ONE_TOKEN_BLOCKS, type Catalog } from "./catalog";
 import type { AddressedLog } from "./compensation";
 
+import { publicClient } from "../chains";
+
 export { chainById, explorer, publicClient } from "../chains";
 
 export interface VaultState {
@@ -191,14 +193,18 @@ export async function readVaultLogs(client: PublicClient, vault: Address, fromBl
 
 const blockTimes = new Map<string, number>();
 
-/** Block timestamps (seconds) for the given blocks, a few requests at a time; each block is read once per session. */
+/**
+ * Block timestamps (seconds) for the given blocks; each block is read once per session. Up to 100
+ * at a time, sent in batched JSON-RPC requests.
+ */
 export async function readBlockTimes(client: PublicClient, blocks: bigint[]): Promise<Map<bigint, number>> {
   const chain = client.chain?.id ?? 0;
+  const reader = client.chain ? publicClient(client.chain.id, true) : client;
   const unique = [...new Set(blocks)];
   const missing = unique.filter((b) => !blockTimes.has(`${chain}:${b}`));
-  for (let i = 0; i < missing.length; i += 6) {
-    const batch = missing.slice(i, i + 6);
-    const got = await Promise.all(batch.map((blockNumber) => client.getBlock({ blockNumber })));
+  for (let i = 0; i < missing.length; i += 100) {
+    const batch = missing.slice(i, i + 100);
+    const got = await Promise.all(batch.map((blockNumber) => reader.getBlock({ blockNumber })));
     got.forEach((b, j) => blockTimes.set(`${chain}:${batch[j]}`, Number(b.timestamp)));
   }
   return new Map(unique.map((b) => [b, blockTimes.get(`${chain}:${b}`)!]));
