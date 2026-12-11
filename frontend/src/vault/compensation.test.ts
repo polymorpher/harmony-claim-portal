@@ -17,6 +17,7 @@ import {
   QUARTERS,
   quarterAt,
   split,
+  startingPlan,
   weight,
   whatIf,
   type AccrualInput,
@@ -235,6 +236,47 @@ describe("quarter replay", () => {
     const late = (QUARTER_USDT * (Q1.end - mid - 10) * weight(15e6)) / L / (weight(10e6) + weight(15e6));
     expect(total.account).toBeCloseTo(0.9 * ((total.vault - late) * 0.4 + late * (9 / 15)), 6);
     expect(got(holder(2)).account + got(holder(3)).account).toBeCloseTo(total.delegators, 6);
+  });
+
+  describe("starting deposits that left after funding", () => {
+    const DAY = 86_400;
+    const F = Q1.start + 41 * DAY;
+    const [A, B, C] = [vault(1), vault(2), vault(3)];
+    const funded = credit(A, holder(1), 10n * M, F);
+    const plan = (extra: TimedChange[], signed = [A, B]) =>
+      startingPlan([funded, ...extra], new Map([[A, 10n * M]]), { signed: new Set(signed), end: Q1.end });
+    const counted = (extra: TimedChange[], signed?: string[]) => plan(extra, signed).planned.get(A)!.get(holder(1))!.counted;
+    const out = (owner: string, amount: bigint, time: number, v = A, receiver?: string): TimedChange =>
+      ({ vault: v, kind: "debit", owner, amount, time, receiver }) as TimedChange;
+
+    it("counts a deposit that stayed in full, and only what stayed of one that left", () => {
+      expect(counted([])).toBe(10n * M);
+      expect(counted([out(holder(1), 10n * M, F + DAY)])).toBe(0n);
+      expect(counted([out(holder(1), 4n * M, F + DAY)])).toBe(6n * M);
+      expect(counted([credit(A, holder(1), 5n * M, F + 3 * DAY, false)])).toBe(10n * M);
+    });
+
+    it("counts a move to another signed vault within 7 days as staying", () => {
+      const move = [out(holder(1), 10n * M, F + DAY), credit(B, holder(1), 10n * M, F + 2 * DAY, false)];
+      expect(counted(move)).toBe(10n * M);
+      expect(counted(move, [A])).toBe(0n);
+      expect(counted([move[0], credit(B, holder(1), 10n * M, F + 9 * DAY, false)])).toBe(0n);
+      const linked = [out(holder(1), 10n * M, F + DAY, A, holder(9)), credit(B, holder(9), 10n * M, F + DAY + 60, false)];
+      expect(counted(linked)).toBe(10n * M);
+      expect(counted([...linked, out(holder(8), 1n, F + DAY, C, holder(9))])).toBe(0n);
+    });
+
+    it("gives the weeks before funding to the vaults whose deposits stayed", () => {
+      const both = { starting: new Map([[A, 10n * M], [B, 10n * M]]), earnsFrom: new Map([[A, PROGRAM_START], [B, PROGRAM_START]]) };
+      const changes = [funded, credit(B, holder(2), 10n * M, F), out(holder(2), 10n * M, F + 60, B)];
+      const withPlan = startingPlan(changes, both.starting, { signed: new Set([A, B]), end: Q1.end });
+      const kept = run({ ...both, changes, vault: A, account: holder(1), plan: withPlan });
+      expect(kept.vault).toBeCloseTo(QUARTER_USDT * (1 - 30 / L), 6);
+      expect(kept.account).toBeCloseTo(kept.delegators, 6);
+      expect(run({ ...both, changes, vault: B, plan: withPlan }).vault).toBeCloseTo((QUARTER_USDT * 30) / L, 6);
+      const full = run({ ...both, changes, vault: A });
+      expect(full.vault).toBeCloseTo(QUARTER_USDT * ((F - Q1.start) / L / 2 + 30 / L + (Q1.end - F - 60) / L), 6);
+    });
   });
 
   it("ignores vaults outside the program and vaults without a signature", () => {

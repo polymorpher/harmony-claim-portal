@@ -12,6 +12,7 @@ import {
   earnsFrom,
   feeFraction,
   quarterAt,
+  startingPlan,
   type Accrual,
   type Change,
   type Quarter,
@@ -197,6 +198,10 @@ export function useQuarterSoFar(
       .filter((c) => c.kind === "credit" || c.kind === "debit" || c.vault === key)
       .map((c) => ({ ...c, time: c.blockNumber < first.data! ? quarter.start - 1 : times.data.get(c.blockNumber)! }));
     if (changes.some((c) => c.time === undefined)) return null;
+    const plan = startingPlan(changes, comp.starting, {
+      signed: new Set(comp.earnsFrom.keys()),
+      end: Math.min(comp.asOf.time + 1, quarter.end),
+    });
     return accrue({
       changes,
       starting: comp.starting,
@@ -207,6 +212,7 @@ export function useQuarterSoFar(
       account: account?.toLowerCase(),
       quarter,
       until: comp.asOf.time,
+      plan,
     });
   }, [comp, quarter, eligible, first.data, times.data, key, entry.commission_rate, entry.governor, account]);
   return { quarter, soFar, error: first.isError || times.isError };

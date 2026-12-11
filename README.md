@@ -234,9 +234,18 @@ the rest in proportion to their deposits. The logic is in
   credits `delegator`, each `Withdraw` debits `caller`; a direct token transfer
   is not a deposit) plus the starting deposit while the reserve has not yet
   credited it, so funding replaces it and nothing counts twice. Other amounts
-  waiting for funding are not counted and are shown as a note. For a connected
-  wallet, the reserve's credits that fund the starting deposit (its first
-  credits to the vault, up to that amount) count from the program start too.
+  waiting for funding are not counted and are shown as a note.
+- **The weeks before funding.** The reserve's first credits to a vault, up to
+  its starting deposit, name each delegator's planned deposit. For the time
+  before its funding, a planned deposit counts (for the vault, and for the
+  delegator's own estimate) only up to the lowest amount the delegator kept
+  across signed vaults from funding to the latest block. ONE withdrawn and
+  deposited again into a signed vault within 7 days counts as kept, and so does
+  ONE withdrawn to an address that received withdrawals only from this
+  delegator and planned nothing itself. What the delegator kept beyond its own
+  vault's lowest balance tops up the vaults it left, in proportion to what each
+  is short. `startingPlan` in `compensation.ts` does this; it matches
+  harmony-migration's `compute-quarter.py`.
 - The quarter-to-date replay needs the timestamp of each block in the quarter
   that changed a balance in any vault or this vault's fee or governor; they
   are read once per session. No estimate is shown until every deployed vault
