@@ -65,11 +65,11 @@ function yoursOf(e: VaultEstimate, isGovernor: boolean): number {
 
 type QuarterRow = { vault: number; governors: Map<string, number>; delegators: number; account: number };
 
-/** Rows of a quarter's amounts; the last row's fees split by governor when the role changed. */
+/** Rows of a quarter's amounts. All of a quarter's governor fees go to the vault's current governor, whoever earned them. */
 function QuarterTable({ rows, account, governor }: { rows: [string, QuarterRow][]; account: string | undefined; governor: string }) {
   const fees = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-  const mine = (row: QuarterRow) => row.account + (account ? (row.governors.get(account.toLowerCase()) ?? 0) : 0);
-  const governors = [...rows[rows.length - 1][1].governors].filter(([, v]) => v > 0);
+  const mine = (row: QuarterRow) => row.account + (same(account, governor) ? fees(row.governors) : 0);
+  const changed = [...rows[rows.length - 1][1].governors].some(([g, v]) => v > 0 && !same(g, governor));
   return (
     <>
       <table className="compensation">
@@ -94,17 +94,10 @@ function QuarterTable({ rows, account, governor }: { rows: [string, QuarterRow][
           ))}
         </tbody>
       </table>
-      {governors.length > 1 && (
+      {changed && (
         <p className="small">
-          The governor role changed this quarter, so each governor receives the fee for the time it governed:{" "}
-          {governors.map(([g, v], i) => (
-            <span key={g}>
-              {i > 0 && "; "}
-              <code>{shortAddress(getAddress(g))}</code>
-              {same(g, governor) && " (now)"} {usdt(v)}
-            </span>
-          ))}
-          .
+          The governor role changed hands. All of the quarter's governor fee goes to the current governor,{" "}
+          <code>{shortAddress(getAddress(governor))}</code>; earlier governors keep only what their own deposits earn.
         </p>
       )}
     </>
@@ -276,7 +269,8 @@ function Body({
           A signature on the vault's governors.country agreement counts, including earlier versions of it.
           {signaturesAsOf && ` Signatures after ${signaturesAsOf} are read live from Base.`}
           {!comp.signaturesLive && " That read failed, so only earlier signatures count for now."} A change of governor does not
-          affect eligibility; it changes only who receives the fee. A fee change counts from the time it is made, not before.
+          affect eligibility, and all of a quarter's governor fee goes to the vault's current governor. A fee change counts from the
+          time it is made, not before.
         </li>
       </ul>
     </>

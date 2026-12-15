@@ -214,8 +214,9 @@ the rest in proportion to their deposits. The logic is in
   parts, the quarter that ended last (whole), this quarter so far and projected
   to its end, and a "deposit or
   withdraw X ONE" what-if that recomputes this vault with every other vault
-  unchanged. When the governor role changed during the quarter, each governor's
-  fee is shown for the time it governed.
+  unchanged. All of a quarter's governor fee goes to the vault's current
+  governor, whoever governed when it was earned; earlier governors keep only
+  what their own deposits earn, as delegators.
 - **Eligibility.** Every deployed vault takes part once its governor agreement
   is signed: a signature through 1 October 2026 UTC earns from the program
   start, a later one from its own time. Eligibility belongs to the vault; a
