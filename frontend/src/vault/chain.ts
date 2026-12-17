@@ -89,7 +89,8 @@ export async function readVaultDetail(client: PublicClient, catalog: Catalog, va
   };
 }
 
-const MIN_LOG_SPAN = 2_000n;
+// Below Tenderly's keyless limit of 1,501 blocks per eth_getLogs, so halving reaches a range it serves.
+const MIN_LOG_SPAN = 1_000n;
 
 async function logsBetween(client: PublicClient, vault: Address, from: bigint, to: bigint): Promise<VaultLog[]> {
   try {

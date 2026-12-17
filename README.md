@@ -312,7 +312,11 @@ and the agreement eligibility audit's `current-eligibility.json` in
 
 The catalog's per-vault totals are numbers under harmony-migration's numerical
 embargo; the file is git-ignored and is published by deploying it. RPC
-endpoints come from `VITE_ETH_RPC_URLS` (see `.env.example`).
+endpoints come from `VITE_ETH_RPC_URLS` (see `.env.example`), tried before the
+public ones. The vault history (activity, funding totals, compensation) is read
+from the program's first block, which the public endpoints no longer serve
+without a key, so production sets a keyed endpoint restricted to the site's
+domain.
 
 The lookup process uses the `claim_read` role. The confirmation process uses
 `claim_confirm` and cannot write the claim tables. The owner role used by

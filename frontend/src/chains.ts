@@ -16,27 +16,28 @@ interface ChainInfo {
   rpcUrls: string[];
 }
 
-// Public endpoints that answer from the browser. Tenderly's gateway serves full Ethereum history over
-// wide ranges; dRPC's free tier caps a request at 10,000 blocks and publicnode only serves recent blocks,
-// so they are fallbacks for the chunked log reads. VITE_ETH_RPC_URLS replaces the Ethereum list for the
-// vault catalog's chain, mainnet or Sepolia.
+// Public endpoints that answer from the browser. Without a key, Tenderly's gateway serves at most 1,501
+// blocks of logs per request and rate-limits long reads, dRPC's free tier 100 blocks, and publicnode only
+// recent blocks, so a full history read needs VITE_ETH_RPC_URLS. Those endpoints come first for the vault
+// catalog's chain, mainnet or Sepolia; the public ones stay behind them as fallbacks.
 const ETH_RPC_URLS = urls(import.meta.env.VITE_ETH_RPC_URLS);
+
+export function withFallbacks(configured: string[], defaults: string[]): string[] {
+  return [...configured, ...defaults.filter((u) => !configured.includes(u))];
+}
 
 const CHAINS: Record<number, ChainInfo> = {
   [mainnet.id]: {
     chain: mainnet,
     name: "Ethereum",
     explorer: "https://etherscan.io",
-    rpcUrls: ETH_RPC_URLS.length > 0 ? ETH_RPC_URLS : ["https://mainnet.gateway.tenderly.co", "https://eth.drpc.org", "https://ethereum-rpc.publicnode.com"],
+    rpcUrls: withFallbacks(ETH_RPC_URLS, ["https://mainnet.gateway.tenderly.co", "https://eth.drpc.org", "https://ethereum-rpc.publicnode.com"]),
   },
   [sepolia.id]: {
     chain: sepolia,
     name: "Sepolia",
     explorer: "https://sepolia.etherscan.io",
-    rpcUrls:
-      ETH_RPC_URLS.length > 0
-        ? ETH_RPC_URLS
-        : ["https://sepolia.gateway.tenderly.co", "https://sepolia.drpc.org", "https://ethereum-sepolia-rpc.publicnode.com"],
+    rpcUrls: withFallbacks(ETH_RPC_URLS, ["https://sepolia.gateway.tenderly.co", "https://sepolia.drpc.org", "https://ethereum-sepolia-rpc.publicnode.com"]),
   },
   [bsc.id]: {
     chain: bsc,
